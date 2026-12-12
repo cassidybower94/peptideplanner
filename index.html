@@ -449,6 +449,9 @@ button.tl-sbtn:focus-visible{outline:3px solid #3A1D1A;outline-offset:2px;}
 .ro-ctl .dose-btn{margin:0;}
 @media(max-width:768px){.ro-row{grid-template-columns:1fr;}}
 
+.ro-msg{background:var(--frame);border-left:4px solid var(--green);border-radius:12px;padding:10px 14px;margin-top:12px;font-size:14px;font-weight:600;}
+.supp-swap{font-size:12px;font-style:italic;color:var(--accent);margin-top:2px;}
+
 /* ── RESPONSIVE ── */
 @media(max-width:768px){
   .dual{grid-template-columns:1fr;}
@@ -888,10 +891,9 @@ function getSunDoses(date) {
 // New items stay off the schedule until a start date is set (add one at a time, about 4 days apart).
 // Start dates are kept with the other editable doses, so they sync with everything else.
 const ROLLOUT = [
-  {name:'Beast Bites',   who:'Cassidy', what:'swaps in for powdered creatine'},
   {name:'Her Package',   who:'Cassidy', what:'with first meal · every other day for the first 2 weeks'},
   {name:'Fire Starter',  who:'Cassidy', what:'6 capsules with first meal'},
-  {name:'Vibe Check',    who:'Cassidy', what:'3 capsules midday with food, Mon-Fri · luteal + menstrual phases · replaces standalone SAMe'},
+  {name:'Vibe Check',    who:'Cassidy', replaces:'SAMe', what:'3 capsules midday with food, Mon-Fri · luteal + menstrual phases'},
   {name:'Whole Package', who:'Mike',    what:'with first meal · 1–2 capsules in week 1, then +1 every 3 days up to 6'},
 ];
 function rolloutStart(name) { return getDoseInfo()['rollout|' + name] || ''; }
@@ -931,11 +933,22 @@ function rolloutRefresh() {
   renderSupps(); tlRefreshAll();
   if (tlIsActive('tab-tracker')) renderTrackerExtras();
 }
-function rolloutSet(name, v) { rolloutWrite(name, v); rolloutRefresh(); }
+let rolloutMsg = '';
+const ROLLOUT_WHERE = 'Today, This Week, Schedule and Tracker';
+function rolloutSet(name, v) {
+  rolloutWrite(name, v);
+  const r = ROLLOUT.find(x => x.name === name) || {};
+  rolloutMsg = v
+    ? `Saved. ${name} ${v > ymd(TODAY) ? 'starts' : 'started'} ${fmtShort(fromYmd(v))} and shows on ${ROLLOUT_WHERE} from that day.${r.replaces ? ' ' + r.replaces + ' stops showing from that day.' : ''}`
+    : `Cleared. ${name} is off your schedule everywhere.${r.replaces ? ' ' + r.replaces + ' stays on your list.' : ''}`;
+  rolloutRefresh();
+}
 function rolloutPlan() {
-  ['Beast Bites', 'Her Package', 'Fire Starter', 'Vibe Check'].forEach((n, i) => {
-    const d = new Date(TODAY); d.setDate(TODAY.getDate() + i * 4); rolloutWrite(n, ymd(d));
+  const order = ['Her Package', 'Fire Starter', 'Vibe Check'], parts = [];
+  order.forEach((n, i) => {
+    const d = new Date(TODAY); d.setDate(TODAY.getDate() + i * 4); rolloutWrite(n, ymd(d)); parts.push(`${n} ${fmtShort(d)}`);
   });
+  rolloutMsg = `Saved. ${parts.join(', ')}. They show on ${ROLLOUT_WHERE} from those days, and SAMe stops showing when Vibe Check starts.`;
   rolloutRefresh();
 }
 function rolloutCardHtml() {
@@ -944,13 +957,14 @@ function rolloutCardHtml() {
     const st = rolloutStart(r.name);
     const status = !st ? 'Not started' : st > t ? `Starts ${fmtShort(fromYmd(st))}` : `Started ${fmtShort(fromYmd(st))} · day ${dayDiff(TODAY, fromYmd(st)) + 1}`;
     return `<div class="ro-row"><div class="ro-main"><b>${tlEsc(r.name)}</b> <span class="tl-tag">${r.who}</span><div class="ro-what">${tlEsc(r.what)}</div></div>
-      <div class="ro-status">${status}</div>
+      <div class="ro-status">${status}${r.replaces ? `<div class="ro-what">${tlEsc(r.replaces)} ${!st ? 'stays until this has a start date' : st > t ? 'is replaced from that date' : 'has been replaced'}</div>` : ''}</div>
       <div class="ro-ctl"><input type="date" value="${st}" aria-label="Start date for ${tlEsc(r.name)}" onchange="rolloutSet('${r.name}', this.value)">
       <button class="dose-btn" onclick="rolloutSet('${r.name}', '${t}')">Start today</button>${st ? `<button class="dose-btn" onclick="rolloutSet('${r.name}', '')">Clear</button>` : ''}</div></div>`;
   }).join('');
   return `<div class="ci-wrap"><div class="tl-sum-top"><h2>New supplements</h2></div>
-    <div class="cy-sub">Add them one at a time, about 4 days apart. Organ capsules and flavored gummies can set off histamine reactions, and staggering shows you which one did. An item stays off your schedule until it has a start date.</div>
-    <div class="cy-form"><button class="pill-btn" onclick="rolloutPlan()">Plan Cassidy's four, 4 days apart from today</button></div>
+    <div class="cy-sub">Add them one at a time, about 4 days apart. Organ capsules can set off histamine reactions, and staggering shows you which one did. An item stays off your schedule until it has a start date, and a start date applies everywhere at once: ${ROLLOUT_WHERE}. Beast Bites are already on both of your lists.</div>
+    <div class="cy-form"><button class="pill-btn" onclick="rolloutPlan()">Plan Cassidy's three, 4 days apart from today</button></div>
+    ${rolloutMsg ? `<div class="ro-msg" role="status">${tlEsc(rolloutMsg)}</div>` : ''}
     <div class="ro-list">${rows}</div>
     <div class="ci-saved">Doses come from the product labels and pages (Vibe Check from your photo). Check them against your bottles.</div></div>`;
 }
@@ -1022,6 +1036,8 @@ function wholePackagePlan(date) {
 }
 function getDoses(date) {
   const res = getDosesBase(date);
+  // Beast Bites are on both lists every day (Cassidy's is on the supplement list)
+  res.m.push({name:'Beast Bites', t:'5 gummies', mg:'', time:'early', note:'replaces powdered creatine · 5 gummies = 5 g Creapure creatine · about 55-60 cal and 6-8 g sugar depending on flavor'});
   if (rolloutActive('Whole Package', date)) {
     const plan = wholePackagePlan(date), custom = getDoseInfo()['Whole Package'];
     res.m.push({name:'Whole Package', t: custom || plan.dose, mg:'', time:'mid',
@@ -1548,6 +1564,19 @@ function initPricing() {
 const SCHED_DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 
 // Full schedule definition — exact timing blocks
+// New supplements show on the Schedule tab once their start date has passed (the same dates used everywhere else)
+function schedRolloutRows(where) {
+  const rows = [], on = n => rolloutActive(n, TODAY), since = n => ' · since ' + fmtShort(fromYmd(rolloutStart(n)));
+  if (where === 'meal') {
+    if (on('Her Package'))   rows.push({who:'cass', name:'Her Package', dose:'1 capsule', note:'every other day for the first 2 weeks, then daily' + since('Her Package')});
+    if (on('Fire Starter'))  rows.push({who:'cass', name:'Fire Starter', dose:'6 capsules', note:'with your first meal' + since('Fire Starter')});
+    if (on('Whole Package')) rows.push({who:'mike', name:'Whole Package', dose:getDoseInfo()['Whole Package'] || wholePackagePlan(TODAY).dose, note:'with first meal · build-up toward 6' + since('Whole Package')});
+  }
+  if (where === 'midday' && on('Vibe Check') && (PHASE_ITEMS[suppPhase].mid || []).some(i => i.name === 'Vibe Check'))
+    rows.push({who:'cass', name:'Vibe Check', dose:'3 capsules', note:'with food · Mon-Fri · luteal + menstrual phases · replaces SAMe' + since('Vibe Check')});
+  return rows;
+}
+const BEAST_ROW = {who:'both', name:'Beast Bites', dose:'5 gummies', note:'replaces powdered creatine'};
 function getSchedule(dayLabel) {
   const isMon = dayLabel==='Mon', isTue = dayLabel==='Tue';
   const isWed = dayLabel==='Wed', isThu = dayLabel==='Thu';
@@ -1569,6 +1598,7 @@ function getSchedule(dayLabel) {
     ]});
     blocks.push({time:"After Levo Window", window:"30-60min after Levo", color:"#c27c3a", rows:[
       {who:"cass", name:"Allegra", dose:"1 dose", note:"💊 Water only · no juice"},
+      BEAST_ROW,
     ]});
     blocks.push({time:"Late Start · After Waking", window:"whenever you wake", color:"#3d7a5c", rows:[
       {who:"both", name:"Retatrutide", dose:`${retaDose.t} · ${retaDose.mg}`, note:"Before anything else"},
@@ -1579,6 +1609,7 @@ function getSchedule(dayLabel) {
     blocks.push({time:"Mid AM · With Food", window:"after breakfast", color:"#9a5e22", rows:[
       {who:"both", name:"NAD+", dose:"50t · 50mg", note:"Sun prep day"},
       {who:"cass", name:"Thiamine · Active B-Complex", dose:"with food", note:"With meal"},
+      ...schedRolloutRows('meal'),
     ]});
     blocks.push({time:"~4hrs After Levo · Noonish", window:"H2 blocker", color:"#c27c3a", rows:[
       {who:"cass", name:"Pepcid AC", dose:"1 dose", note:"💊 4hrs after Levo · before meal"},
@@ -1603,9 +1634,11 @@ function getSchedule(dayLabel) {
     blocks.push({time:"After Levo Window", window:"30-60min after Levo", color:"#c27c3a", rows:[
       {who:"cass", name:"Allegra", dose:"1 dose", note:"💊 Water only · no juice"},
       {who:"cass", name:"Adrenal Recovery · NAC · MSM · Omega-3", dose:"fasted", note:"Fasted supplements"},
+      BEAST_ROW,
     ]});
     blocks.push({time:"With First Meal", window:"breakfast", color:"#5a9e7c", rows:[
       {who:"cass", name:"Thiamine · Active B-Complex · Enzymes", dose:"with food", note:"💊 Daily meds + supplements"},
+      ...schedRolloutRows('meal'),
     ]});
     blocks.push({time:"~4hrs After Levo · Noonish", window:"H2 blocker", color:"#c27c3a", rows:[
       {who:"cass", name:"Pepcid AC", dose:"1 dose", note:"4hrs after Levo"},
@@ -1627,6 +1660,7 @@ function getSchedule(dayLabel) {
     {who:"cass", name:"Levothyroxine", dose:"1 dose · alone", note:"Alone · water only"},
     {who:"cass", name:"Allegra", dose:"1 dose", note:"After Levo · water only"},
     {who:"cass", name:"Adrenal Recovery · NAC · MSM · Omega-3", dose:"fasted", note:"After Levo window"},
+    BEAST_ROW,
     {who:"both", name:"Semax", dose:"1 spray/nostril", note:"Nasal · both"},
   ];
   if (altSS31) earlyAMRows.push({who:"both", name:"SS-31", dose:"30t · 1.0mg", note:"Mon/Wed/Fri"});
@@ -1636,11 +1670,12 @@ function getSchedule(dayLabel) {
   blocks.push({time:"Early AM · 8–10am", window:"Levo first · then fasted supps · then peptides", color:"#3d7a5c", rows:earlyAMRows});
 
   const mealRows = [
-    {who:"cass", name:"Digestive enzymes · L-Glutamine · Zinc · Creatine", dose:"with food", note:"Supplement stack"},
+    {who:"cass", name:"Digestive enzymes · L-Glutamine · Zinc", dose:"with food", note:"Supplement stack"},
     {who:"cass", name:"Thiamine", dose:"1 dose", note:"With meal"},
     {who:"cass", name:"Active B-Complex", dose:"1 dose", note:"With meal"},
   ];
   if (isTue) mealRows.push({who:"cass", name:"Vitamin D3", dose:"1 dose", note:"Weekly · Tue only"});
+  mealRows.push(...schedRolloutRows('meal'));
   blocks.push({time:"With First Meal", window:"breakfast or first food", color:"#5a9e7c", rows:mealRows});
 
   blocks.push({time:"~4hrs After Levo · Noonish", window:"H2 blocker · before lunch", color:"#c27c3a", rows:[
@@ -1650,6 +1685,7 @@ function getSchedule(dayLabel) {
   blocks.push({time:"Midday / ~2pm · Detox", window:"Mon–Fri only · skip Sat+Sun", color:"#c0524a", rows:[
     {who:"cass", name:"Biocidin", dose:"as directed", note:"Mon-Fri only"},
     {who:"cass", name:"NAC 2nd dose (optional)", dose:"as needed", note:"Pairs ok with Biocidin"},
+    ...schedRolloutRows('midday'),
   ]});
 
   blocks.push({time:"Early PM · 5–7pm", window:"Cass peptides + histamine support", color:"#8b4d8b", rows:[
@@ -1787,8 +1823,7 @@ const SUPP_BLOCKS = [
       {name:'NAC', note:'glutathione support + biofilm · detox stimulating, keep AM', tag:'detox'},
       {name:'MSM', note:'anti-inflammatory · hydration important', tag:'detox'},
       {name:'Omega-3 or Black Seed Oil', note:'anti-inflammatory + histamine support'},
-      {name:'Creatine', note:'mitochondrial + cognitive support'},
-      {name:'Beast Bites', rollout:true, replaces:'Creatine', dose:'5 gummies', note:"swaps in for powdered creatine (don't take both) · 5 gummies = 5 g Creapure creatine · about 55-60 cal and 6-8 g sugar depending on flavor · check the label on your bag"},
+      {name:'Beast Bites', dose:'5 gummies', note:"replaces powdered creatine (don't take both) · 5 gummies = 5 g Creapure creatine · about 55-60 cal and 6-8 g sugar depending on flavor · check the label on your bag · Mike takes them too"},
       {name:'Electrolytes / mineral drops', note:'with water'},
     ]
   },
@@ -1899,6 +1934,15 @@ const PHASE_ITEMS = {
   }
 };
 
+function replacedByHint(name) {
+  let by = null;
+  const scan = it => { if (it.replaces === name) by = it; };
+  SUPP_BLOCKS.forEach(b => b.items.forEach(scan));
+  Object.values(PHASE_ITEMS).forEach(p => { (p.items || []).forEach(scan); (p.mid || []).forEach(scan); });
+  if (!by) return '';
+  const st = rolloutStart(by.name);
+  return st ? `${by.name} replaces this from ${fmtShort(fromYmd(st))}` : `${by.name} will replace this once it has a start date`;
+}
 function suppRow(block, item) {
   const done = isSuppDone(block, item.name);
   const tagHtml = item.tag ? `<span class="supp-tag ${item.tag}">${item.tag}</span>` : '';
@@ -1907,6 +1951,7 @@ function suppRow(block, item) {
     <div>
       <div class="supp-name">${item.name}${(getDoseInfo()[item.name] || item.dose) ? ` <b class="supp-dose">· ${tlEsc(getDoseInfo()[item.name] || item.dose)}</b>` : ''}</div>
       <div class="supp-note">${item.note} ${doseBtn(item.name)}</div>
+      ${replacedByHint(item.name) ? `<div class="supp-swap">${tlEsc(replacedByHint(item.name))}</div>` : ''}
     </div>
     ${tagHtml}
   </div>`;
@@ -1967,6 +2012,7 @@ function renderSupps() {
 }
 
 function initSupps() {
+  rolloutMsg = '';
   setPhase(suppPhase);
 }
 
@@ -2380,7 +2426,7 @@ function tlBuild(date) {
     if (b.id === 'detox_mid' && !biocin) return;
     const items = suppBlockItems(b, date);
     items.forEach(i => {
-      slots[TL_SUPP_SLOT[b.id]].push({kind:'supp', block:b.id, name:i.name, note:i.note||'', tag:i.tag||'', lines:[
+      slots[TL_SUPP_SLOT[b.id]].push({kind:'supp', block:b.id, name:i.name, note:(i.note || '') + (replacedByHint(i.name) ? ' · ' + replacedByHint(i.name) : ''), tag:i.tag||'', lines:[
         {person:'supp', label:'Cass', amount: getDoseInfo()[i.name] || i.dose || '', done: isToday && isSuppDone(b.id, i.name), live:isToday}
       ]});
     });
