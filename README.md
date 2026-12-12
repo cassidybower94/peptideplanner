@@ -23,8 +23,14 @@ All dose data lives at the top of the `<script>` block in `index.html`.
 | Sunday prep notes | `initSunday()` function |
 | Reorder pricing | `initPricing()` function |
 
-## Current protocol dates
-- **MT2 Loading** — May 4–14, 2026 · 10t · 0.50mg EOD evening · Cass only
-- **MT2 Maintenance** — May 16+ · 5t · 0.25mg Saturdays · Cass only
-- **Pinealon** — May 18–27, 2026 · 10t · 0.20mg early AM · both
-- **MOTS-c** — Starts May 18, 2026 · 10t · 0.5mg early AM · both
+## Protocol dates
+Dates are no longer typed into the page. Change them in the app under **Settings -> Reconfigure Protocol**
+(start date, MT2 / Pinealon / MOTS-c days, and an optional Retatrutide titration restart) and every screen follows.
+The default start date is in `getProtocolConfig()` in `index.html`.
+
+## Keeping the database awake
+The app syncs through a free Supabase project, and free projects pause themselves after about a week of no activity.
+`.github/workflows/keepalive.yml` makes one harmless request to it every day so it never pauses. It can also be run
+by hand from the repo's **Actions** tab (Keep Supabase awake -> Run workflow).
+If the job ever fails, GitHub emails you: the project is paused, so open the Supabase dashboard and click **Restore project**.
+Note: GitHub switches off scheduled jobs in a *public* repo after 60 days with no commits. Any push turns it back on.
