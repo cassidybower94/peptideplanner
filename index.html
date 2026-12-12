@@ -318,6 +318,7 @@ button.tl-line:focus-visible,.tl-chip:focus-visible,.tl-miss:focus-visible{outli
 .cy-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--frame);border-radius:14px;padding:6px 12px;font-size:14px;}
 .dose-btn{border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:999px;min-height:32px;padding:0 12px;font:600 12px 'DM Sans',sans-serif;cursor:pointer;margin-left:6px;}
 .dose-btn:hover{background:var(--s2);}
+.dose-btn{white-space:nowrap;}
 .tl-card .dose-btn{border-color:#A33226;color:#A33226;margin:0;min-height:36px;align-self:flex-start;}
 .ci-hist{padding:10px 0;border-bottom:1px solid var(--border);}
 .ci-hist:last-child{border-bottom:none;}
@@ -438,6 +439,15 @@ button.tl-sbtn:focus-visible{outline:3px solid #3A1D1A;outline-offset:2px;}
 
 .tl-hid{background:var(--surface);border:1.5px solid var(--accent);border-radius:16px;padding:10px 14px;margin-bottom:18px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:14px;}
 .tl-hid .dose-btn{margin-left:0;}
+
+.ro-list{display:flex;flex-direction:column;gap:8px;margin-top:12px;}
+.ro-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto;gap:8px 14px;align-items:center;background:var(--frame);border-radius:16px;padding:10px 14px;}
+.ro-what{font-size:12px;color:var(--muted);margin-top:2px;}
+.ro-status{font-size:13px;font-weight:600;}
+.ro-ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+.ro-ctl input{font:14px 'DM Sans',sans-serif;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);padding:6px 8px;min-height:36px;}
+.ro-ctl .dose-btn{margin:0;}
+@media(max-width:768px){.ro-row{grid-template-columns:1fr;}}
 
 /* ── RESPONSIVE ── */
 @media(max-width:768px){
@@ -664,6 +674,7 @@ button.tl-sbtn:focus-visible{outline:3px solid #3A1D1A;outline-offset:2px;}
 
   <!-- SUPPLEMENTS -->
   <div id="tab-supps" class="vp">
+    <div id="suppRollout"></div>
     <div id="suppBanners"></div>
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
       <div class="slabel" style="margin-bottom:0">Supplement Schedule · Cassidy</div>
@@ -863,7 +874,77 @@ function getSunDoses(date) {
   };
 }
 
-function getDoses(date) {
+// ─── NEW SUPPLEMENT ROLLOUT ───────────────────────────────────────────────────
+// New items stay off the schedule until a start date is set (add one at a time, about 4 days apart).
+// Start dates are kept with the other editable doses, so they sync with everything else.
+const ROLLOUT = [
+  {name:'Beast Bites',   who:'Cassidy', what:'swaps in for powdered creatine'},
+  {name:'Her Package',   who:'Cassidy', what:'with first meal · every other day for the first 2 weeks'},
+  {name:'Fire Starter',  who:'Cassidy', what:'6 capsules with first meal'},
+  {name:'Vibe Check',    who:'Cassidy', what:'midday in luteal + menstrual phases · replaces standalone SAMe'},
+  {name:'Whole Package', who:'Mike',    what:'6 capsules with first meal'},
+];
+function rolloutStart(name) { return getDoseInfo()['rollout|' + name] || ''; }
+function rolloutActive(name, date) { const s = rolloutStart(name); return !!s && s <= ymd(date); }
+function suppReplaced(date) {
+  const out = new Set();
+  const scan = it => { if (it.replaces && rolloutActive(it.name, date)) out.add(it.replaces); };
+  SUPP_BLOCKS.forEach(b => b.items.forEach(scan));
+  Object.values(PHASE_ITEMS).forEach(p => { (p.items || []).forEach(scan); (p.mid || []).forEach(scan); });
+  return out;
+}
+function suppFilter(items, date) {
+  const repl = suppReplaced(date);
+  return items.filter(i => {
+    if (repl.has(i.name)) return false;
+    if (i.rollout) {
+      const s = rolloutStart(i.name);
+      if (!s || s > ymd(date)) return false;
+      if (i.altDays) { const off = dayDiff(date, fromYmd(s)); if (off < i.altDays && off % 2 !== 0) return false; }
+    }
+    return true;
+  });
+}
+// The items shown for a supplement block on a given date
+function suppBlockItems(b, date) {
+  const raw = b.id === 'phase' ? PHASE_ITEMS[suppPhase].items : b.id === 'phase_mid' ? (PHASE_ITEMS[suppPhase].mid || []) : b.items;
+  return suppFilter(raw, date);
+}
+function rolloutWrite(name, v) {
+  const info = getDoseInfo(), k = 'rollout|' + name;
+  if (v) info[k] = v; else delete info[k];
+  jset(DOSE_KEY, info);
+  syncQueue('dose', k, v || null, !v);
+}
+function rolloutRefresh() {
+  renderSupps(); tlRefreshAll();
+  if (tlIsActive('tab-tracker')) renderTrackerExtras();
+}
+function rolloutSet(name, v) { rolloutWrite(name, v); rolloutRefresh(); }
+function rolloutPlan() {
+  ['Beast Bites', 'Her Package', 'Fire Starter', 'Vibe Check'].forEach((n, i) => {
+    const d = new Date(TODAY); d.setDate(TODAY.getDate() + i * 4); rolloutWrite(n, ymd(d));
+  });
+  rolloutRefresh();
+}
+function rolloutCardHtml() {
+  const t = ymd(TODAY);
+  const rows = ROLLOUT.map(r => {
+    const st = rolloutStart(r.name);
+    const status = !st ? 'Not started' : st > t ? `Starts ${fmtShort(fromYmd(st))}` : `Started ${fmtShort(fromYmd(st))} · day ${dayDiff(TODAY, fromYmd(st)) + 1}`;
+    return `<div class="ro-row"><div class="ro-main"><b>${tlEsc(r.name)}</b> <span class="tl-tag">${r.who}</span><div class="ro-what">${tlEsc(r.what)}</div></div>
+      <div class="ro-status">${status}</div>
+      <div class="ro-ctl"><input type="date" value="${st}" aria-label="Start date for ${tlEsc(r.name)}" onchange="rolloutSet('${r.name}', this.value)">
+      <button class="dose-btn" onclick="rolloutSet('${r.name}', '${t}')">Start today</button>${st ? `<button class="dose-btn" onclick="rolloutSet('${r.name}', '')">Clear</button>` : ''}</div></div>`;
+  }).join('');
+  return `<div class="ci-wrap"><div class="tl-sum-top"><h2>New supplements</h2></div>
+    <div class="cy-sub">Add them one at a time, about 4 days apart. Organ capsules and flavored gummies can set off histamine reactions, and staggering shows you which one did. An item stays off your schedule until it has a start date.</div>
+    <div class="cy-form"><button class="pill-btn" onclick="rolloutPlan()">Plan Cassidy's four, 4 days apart from today</button></div>
+    <div class="ro-list">${rows}</div>
+    <div class="ci-saved">Doses come from the label details you shared (check them against your bottles). Vibe Check has no dose yet: use Add dose once you have the label.</div></div>`;
+}
+
+function getDosesBase(date) {
   const dow  = date.getDay();
   const ds   = date.toDateString();
   const inPin   = date >= PIN_START && date <= PIN_END;
@@ -916,6 +997,14 @@ function getDoses(date) {
     res.c.push({name:"MOTS-c",t:"10t",mg:"0.5mg",time:"early"});
     res.m.push({name:"MOTS-c",t:"10t",mg:"0.5mg",time:"early"});
   }
+  return res;
+}
+
+// Mike's Whole Package joins his list from its start date (every day, with first meal)
+function getDoses(date) {
+  const res = getDosesBase(date);
+  if (rolloutActive('Whole Package', date))
+    res.m.push({name:'Whole Package', t:'6 capsules', mg:'', time:'mid', note:'with first meal · testicle, liver + whole blood extract · has liver, so check vitamin A before adding other liver products'});
   return res;
 }
 
@@ -1646,6 +1735,7 @@ const SUPP_BLOCKS = [
       {name:'MSM', note:'anti-inflammatory · hydration important', tag:'detox'},
       {name:'Omega-3 or Black Seed Oil', note:'anti-inflammatory + histamine support'},
       {name:'Creatine', note:'mitochondrial + cognitive support'},
+      {name:'Beast Bites', rollout:true, replaces:'Creatine', dose:'5 gummies', note:"swaps in for powdered creatine (don't take both) · 5 gummies ≈ 5 g Creapure, ~55 cal, 8 g sugar · check the label on your bag"},
       {name:'Electrolytes / mineral drops', note:'with water'},
     ]
   },
@@ -1656,12 +1746,19 @@ const SUPP_BLOCKS = [
       {name:'Digestive enzymes', note:'with every meal'},
       {name:'L-Glutamine', note:'gut lining support'},
       {name:'Zinc', note:'with food only · if tolerated'},
+      {name:'Her Package', rollout:true, altDays:14, dose:'1 capsule', tag:'warn', note:"grass-fed ovary, uterus, fallopian tubes, liver + kidney · label: 1 capsule every other day for 2 weeks, then add 1 capsule every 2 weeks · many women feel best on 1 a day · contains liver, so check vitamin A before adding other liver or organ products"},
+      {name:'Fire Starter', rollout:true, dose:'6 capsules', note:'suet/tallow, a fat source (~3 g fat, 27 cal per serving) · take with your first meal, not in the fasted Reta window · pairs with Her Package'},
     ]
   },
   {
     id:'phase', title:'Cycle Phase Adds', sub: null, // filled dynamically
     color:'#7355a8', headBg:'rgba(155,127,199,.08)',
     items:[] // filled dynamically
+  },
+  {
+    id:'phase_mid', title:'Midday · Mood Support (cycle)', sub:'with food · 4+ hrs after Levothyroxine · luteal + menstrual',
+    color:'#7355a8', headBg:'rgba(155,127,199,.08)',
+    items:[] // filled dynamically from PHASE_ITEMS[phase].mid
   },
   {
     id:'detox_mid', title:'Midday / ~2pm · Detox Layer', sub:'empty-ish stomach preferred · Mon–Fri only',
@@ -1694,7 +1791,7 @@ const SUPP_BLOCKS = [
     id:'pm', title:'PM · Nervous System Support', sub:'before bed · choose based on symptoms',
     color:'#3a6fa0', headBg:'rgba(91,143,199,.08)',
     items:[
-      {name:'Magnesium', note:'glycinate or threonate preferred'},
+      {name:'Magnesium', note:'glycinate or threonate preferred · Vibe Check also has magnesium glycinate, count it toward your total'},
       {name:'L-theanine', note:'calm without sedation'},
       {name:'Sourse Dream Bites', note:'sleep + recovery'},
       {name:'Nello SuperCalm', note:'cortisol + relaxation'},
@@ -1706,6 +1803,7 @@ const SUPP_BLOCKS = [
 
 const PHASE_ITEMS = {
   follicular: {
+    mid:[],
     sub:'Follicular · Days 1–13 · rising estrogen, higher energy',
     items:[
       {name:'Maca Root', note:'estrogen support, energy, libido'},
@@ -1717,23 +1815,29 @@ const PHASE_ITEMS = {
     ]
   },
   luteal: {
+    mid:[
+      {name:'Vibe Check', rollout:true, replaces:'SAMe', tag:'warn', note:"replaces standalone SAMe · has 5-HTP, SAMe, magnesium glycinate, PEA, L-tyrosine, B12 + minerals · keep 4+ hrs from Levothyroxine · 5-HTP + SAMe both act on serotonin and tyrosine is a thyroid precursor, so ask your prescriber · add the dose from the label"},
+    ],
     sub:'Luteal · Days 15–28 · progesterone dominant, higher inflammation',
     items:[
       {name:'Evening Primrose Oil', note:'prostaglandin balance, reduce cramping'},
       {name:'Vitex (Chaste Tree)', note:'progesterone support · skip if on hormonal BC', tag:'warn'},
       {name:'SAMe', note:'mood + methylation · take earlier in day, away from protein'},
       {name:'P5P / B6', note:'PMS, mood, progesterone cofactor · increase if B-Complex dose insufficient'},
-      {name:'Magnesium Glycinate', note:'increase dose in luteal · anxiety + cramp prevention'},
+      {name:'Magnesium Glycinate', note:'increase dose in luteal · anxiety + cramp prevention · Vibe Check also has magnesium glycinate, count it toward your total'},
       {name:'DAO Enzyme', note:'histamine spikes higher in luteal · critical for MCAS', tag:'detox'},
       {name:'Quercetin', note:'mast cell stabilization · bump dose in luteal', tag:'detox'},
     ]
   },
   menstrual: {
+    mid:[
+      {name:'Vibe Check', rollout:true, replaces:'SAMe', tag:'warn', note:"replaces standalone SAMe · has 5-HTP, SAMe, magnesium glycinate, PEA, L-tyrosine, B12 + minerals · keep 4+ hrs from Levothyroxine · 5-HTP + SAMe both act on serotonin and tyrosine is a thyroid precursor, so ask your prescriber · add the dose from the label"},
+    ],
     sub:'Menstrual · Days 1–5 · lowest hormones, highest inflammation + histamine',
     items:[
       {name:'Evening Primrose Oil', note:'continue from luteal'},
       {name:'SAMe', note:'mood support · earlier in day'},
-      {name:'Extra Magnesium', note:'cramps + nervous system · highest need window'},
+      {name:'Extra Magnesium', note:'cramps + nervous system · highest need window · Vibe Check also has magnesium glycinate, count it toward your total'},
       {name:'Ginger or Turmeric', note:'prostaglandin + anti-inflammatory support'},
       {name:'DAO Enzyme', note:'histamine peaks here · non-negotiable for MCAS', tag:'detox'},
       {name:'Quercetin', note:'mast cell stabilization · continue elevated dose', tag:'detox'},
@@ -1748,7 +1852,7 @@ function suppRow(block, item) {
   return `<div class="supp-row ${done?'done':''}" onclick="tapSupp(this,'${block}','${item.name.replace(/'/g,"\\'")}')">
     <div class="supp-chk"><span class="supp-chk-mark">✓</span></div>
     <div>
-      <div class="supp-name">${item.name}${getDoseInfo()[item.name] ? ` <b class="supp-dose">· ${tlEsc(getDoseInfo()[item.name])}</b>` : ''}</div>
+      <div class="supp-name">${item.name}${(getDoseInfo()[item.name] || item.dose) ? ` <b class="supp-dose">· ${tlEsc(getDoseInfo()[item.name] || item.dose)}</b>` : ''}</div>
       <div class="supp-note">${item.note} ${doseBtn(item.name)}</div>
     </div>
     ${tagHtml}
@@ -1783,11 +1887,8 @@ function renderSupps() {
   // Build blocks
   const blocks = SUPP_BLOCKS.map(block => {
     // Phase block — fill dynamically
-    if (block.id === 'phase') {
-      const phaseData = PHASE_ITEMS[suppPhase];
-      block.sub = phaseData.sub;
-      block.items = phaseData.items;
-    }
+    if (block.id === 'phase') block.sub = PHASE_ITEMS[suppPhase].sub;
+    if (block.id === 'phase_mid' && !suppBlockItems(block, TODAY).length) return '';
     // Skip Biocidin block on weekends
     if (block.id === 'detox_mid' && !isBiocinDay()) {
       return `<div class="supp-block">
@@ -1797,7 +1898,7 @@ function renderSupps() {
         </div>
       </div>`;
     }
-    const rows = block.items.map(item => suppRow(block.id, item)).join('');
+    const rows = suppBlockItems(block, TODAY).map(item => suppRow(block.id, item)).join('');
     return `<div class="supp-block">
       <div class="supp-block-head" style="background:${block.headBg}">
         <span class="supp-block-title" style="color:${block.color}">${block.title}</span>
@@ -1807,6 +1908,7 @@ function renderSupps() {
     </div>`;
   }).join('');
 
+  const ro = document.getElementById('suppRollout'); if (ro) ro.innerHTML = rolloutCardHtml();
   document.getElementById('suppBanners').innerHTML = cycleBanner() + bannerHtml;
   document.getElementById('suppContent').innerHTML = blocks;
 }
@@ -2154,7 +2256,7 @@ function tlPickNow(list, h) {
   return id;
 }
 const TL_BUCKET = {early:'early', sun:'sun', mid:'mid', evepm:'evepm', eve:'eve', load:'eve', night:'night'};
-const TL_SUPP_SLOT = {am_fasted:'early', am_food:'mid', phase:'mid', detox_mid:'midday', binder:'binder', pm:'bed', histamine:'asneeded'};
+const TL_SUPP_SLOT = {am_fasted:'early', am_food:'mid', phase:'mid', phase_mid:'midday', detox_mid:'midday', binder:'binder', pm:'bed', histamine:'asneeded'};
 const TL_TITRATING = ['Retatrutide','MT2','Pinealon','MOTS-c'];
 const TL_CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
@@ -2221,10 +2323,10 @@ function tlBuild(date) {
   const dow = date.getDay(), biocin = dow !== 0 && dow !== 6;
   SUPP_BLOCKS.forEach(b => {
     if (b.id === 'detox_mid' && !biocin) return;
-    const items = b.id === 'phase' ? PHASE_ITEMS[suppPhase].items : b.items;
+    const items = suppBlockItems(b, date);
     items.forEach(i => {
       slots[TL_SUPP_SLOT[b.id]].push({kind:'supp', block:b.id, name:i.name, note:i.note||'', tag:i.tag||'', lines:[
-        {person:'supp', label:'Cass', amount: getDoseInfo()[i.name] || '', done: isToday && isSuppDone(b.id, i.name), live:isToday}
+        {person:'supp', label:'Cass', amount: getDoseInfo()[i.name] || i.dose || '', done: isToday && isSuppDone(b.id, i.name), live:isToday}
       ]});
     });
   });
@@ -2684,7 +2786,7 @@ function suppItemsFor(date) {
   const dow = date.getDay(), biocin = dow !== 0 && dow !== 6, out = [];
   SUPP_BLOCKS.forEach(b => {
     if (b.id === 'detox_mid' && !biocin) return;
-    (b.id === 'phase' ? PHASE_ITEMS[suppPhase].items : b.items).forEach(i => out.push({block:b.id, name:i.name, tag:i.tag || ''}));
+    suppBlockItems(b, date).forEach(i => out.push({block:b.id, name:i.name, tag:i.tag || ''}));
   });
   return out;
 }
