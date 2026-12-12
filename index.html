@@ -789,30 +789,29 @@ function getEffectiveMT2LoadDays(cfg) {
 // Reta — restart Oct 27 2026 at 15t·0.5mg
 // Escalation: esc1 = Dec 1 2026 → 30t·1.0mg, esc2 = ~6wks after → 45t·1.5mg
 // Each missed Sunday pushes escalation out 1 week
-function getEffectiveRetaDose(date) {
-  const ms = getMissedStore();
-  const R = retaDates();
-  const protocolStart = R.start;
-  const esc1 = R.esc1;  // escalate to 30t · 1.0mg
-  const esc2 = R.esc2;  // escalate to 45t · 1.5mg
-  // Count missed Reta Sundays since Oct 27
-  let missedCount = 0;
-  let d = new Date(protocolStart);
-  while (d <= date) {
-    if (d.getDay() === 0) {
-      const mk = `${d.toDateString()}|Retatrutide`;
-      if (ms[mk]) missedCount++;
-    }
-    d.setDate(d.getDate() + 7);
+// Retatrutide is a Sunday dose. Tap "Miss" on a Sunday you skip and both step-ups move out one week for each miss.
+// Returns the missed Sundays (Date objects) from the titration start up to the given day.
+function retaMissedSundays(upTo, inclusive) {
+  const R = retaDates(), ms = getMissedStore(), out = [];
+  const d = new Date(R.start);
+  while (d.getDay() !== 0) d.setDate(d.getDate() + 1);   // first Sunday on or after the start date
+  const limit = new Date(upTo.getFullYear(), upTo.getMonth(), upTo.getDate());
+  if (inclusive) limit.setDate(limit.getDate() + 1);
+  for (; d < limit; d.setDate(d.getDate() + 7)) {
+    if (ms[`${d.toDateString()}|Retatrutide`]) out.push(new Date(d));
   }
-  const adjustedEsc1 = new Date(esc1);
-  adjustedEsc1.setDate(esc1.getDate() + missedCount * 7);
-  const adjustedEsc2 = new Date(esc2);
-  adjustedEsc2.setDate(esc2.getDate() + missedCount * 7);
-
-  if (date < protocolStart)    return {t:"15t", mg:"0.5mg", hold:false};
-  if (date < adjustedEsc1)     return {t:"15t", mg:"0.5mg", hold:false};
-  if (date < adjustedEsc2)     return {t:"30t", mg:"1.0mg", hold: missedCount > 0 && date >= esc1};
+  return out;
+}
+function getEffectiveRetaDose(date) {
+  const R = retaDates();
+  // A miss counts from the next Sunday on: the missed day and the rest of its week keep the planned dose
+  const ref = new Date(date.getFullYear(), date.getMonth(), date.getDate()); ref.setDate(ref.getDate() - ref.getDay());
+  const push = retaMissedSundays(ref, false).length * 7;
+  const adj1 = new Date(R.esc1); adj1.setDate(adj1.getDate() + push);
+  const adj2 = new Date(R.esc2); adj2.setDate(adj2.getDate() + push);
+  const held = (from, to) => push > 0 && date >= from && date < to;   // the planned step-up is being held back
+  if (date < adj1) return {t:"15t", mg:"0.5mg", hold: held(R.esc1, adj1)};
+  if (date < adj2) return {t:"30t", mg:"1.0mg", hold: held(R.esc2, adj2)};
   return {t:"45t", mg:"1.5mg", hold:false};
 }
 
@@ -1987,27 +1986,18 @@ function initSettings() {
   if (retaEl) {
     const current = getEffectiveRetaDose(TODAY);
     const R = retaDates();
-    const missedSundays = (() => {
-      const ms = getMissedStore();
-      let count = 0;
-      let d = new Date(R.start);
-      while (d <= TODAY) {
-        if (d.getDay() === 0 && ms[`${d.toDateString()}|Retatrutide`]) count++;
-        d.setDate(d.getDate() + 7);
-      }
-      return count;
-    })();
+    const missedList = retaMissedSundays(TODAY, true), missedSundays = missedList.length;
     const push = missedSundays * 7;
     const adj1 = new Date(R.esc1); adj1.setDate(adj1.getDate() + push);
     const adj2 = new Date(R.esc2); adj2.setDate(adj2.getDate() + push);
     const fmtFull = d => d.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'});
-    const nextEsc = TODAY < adj1 ? `${fmtFull(adj1)} → 30t · 1.0mg`
-                  : TODAY < adj2 ? `${fmtFull(adj2)} → 45t · 1.5mg`
+    const nextEsc = current.t === '15t' ? `${fmtFull(adj1)} → 30t · 1.0mg`
+                  : current.t === '30t' ? `${fmtFull(adj2)} → 45t · 1.5mg`
                   : 'None left. At the final step (45t · 1.5mg)';
     retaEl.innerHTML = `
       <div style="font-family:'DM Mono',monospace;font-size:12px;display:grid;gap:8px;">
         <div><span style="color:var(--muted)">Current dose</span> &nbsp;<strong style="color:var(--accent)">${current.t} · ${current.mg}</strong></div>
-        <div><span style="color:var(--muted)">Missed Sundays</span> &nbsp;<strong style="color:${missedSundays>0?'var(--danger)':'var(--green)'}">${missedSundays === 0 ? '✅ None' : '⚠️ ' + missedSundays + ' missed'}</strong></div>
+        <div><span style="color:var(--muted)">Missed Sundays</span> &nbsp;<strong style="color:${missedSundays>0?'var(--danger)':'var(--green)'}">${missedSundays === 0 ? '✅ None' : '⚠️ ' + missedSundays + ' missed (' + missedList.map(d => fmtShort(d)).join(', ') + ')'}</strong></div>
         <div><span style="color:var(--muted)">Titration started</span> &nbsp;<strong>${fmtFull(R.start)}</strong></div>
         <div><span style="color:var(--muted)">Next escalation</span> &nbsp;<strong>${nextEsc}${missedSundays>0?' (pushed '+missedSundays+' wk)':''}</strong></div>
         ${current.hold ? `<div style="color:var(--danger);font-weight:700;">⚠️ HOLD — do not titrate up yet. Last Sunday was missed.</div>` : ''}
@@ -2109,6 +2099,7 @@ function toggleMissed(date, name) {
   const s = getMissedStore(), k = missedKey(date, name);
   if (s[k]) delete s[k]; else s[k] = Date.now();
   saveMissedStore(s);
+  syncQueue('dose', 'missed|' + k, s[k] || null, !s[k]);
 }
 
 // Reta titration hold logic — if Reta was missed last Sunday, hold current dose
@@ -3007,7 +2998,7 @@ async function syncPull() {
   if (!syncOn()) return {ok:true, changed:false};
   try {
     const rows = await syncRpc('pp_pull', {p_owner: await syncOwner(syncCode())});
-    const meta = syncMeta(), ci = jget(CI_KEY, {}), di = getDoseInfo(), ss = getSuppStore();
+    const meta = syncMeta(), ci = jget(CI_KEY, {}), di = getDoseInfo(), ss = getSuppStore(), mst = getMissedStore();
     let changed = false;
     rows.forEach(r => {
       const mk = r.kind + '|' + r.key, rts = Date.parse(r.updated_at);
@@ -3015,10 +3006,11 @@ async function syncPull() {
       changed = true; meta[mk] = rts;
       if (r.kind === 'checkin') { if (r.deleted) delete ci[r.key]; else ci[r.key] = r.value; }
       else if (r.kind === 'cycle') { if (r.value) jset(CY_KEY, r.value); }
+      else if (r.kind === 'dose' && r.key.startsWith('missed|')) { const mk2 = r.key.slice(7); if (r.deleted) delete mst[mk2]; else mst[mk2] = r.value; }
       else if (r.kind === 'dose') { if (r.deleted) delete di[r.key]; else di[r.key] = r.value; }
       else if (r.kind === 'supp') { if (r.deleted) delete ss[r.key]; else ss[r.key] = r.value; }
     });
-    if (changed) { jset(CI_KEY, ci); jset(DOSE_KEY, di); saveSuppStore(ss); jset(SYNC_META_KEY, meta); }
+    if (changed) { jset(CI_KEY, ci); jset(DOSE_KEY, di); saveSuppStore(ss); saveMissedStore(mst); jset(SYNC_META_KEY, meta); }
     return {ok:true, changed};
   } catch(e) { console.warn('sync pull failed', e); return {ok:false, changed:false}; }
 }
@@ -3033,6 +3025,7 @@ function syncSeedLocal() {
   const cy = jget(CY_KEY, null); if (cy) add('cycle', 'cycle', cy, false);
   const di = getDoseInfo(); Object.keys(di).forEach(k => add('dose', k, di[k], false));
   const ss = getSuppStore(); Object.keys(ss).forEach(k => add('supp', k, ss[k], false, ss[k]));
+  const mi = getMissedStore(); Object.keys(mi).forEach(k => add('dose', 'missed|' + k, mi[k], false, mi[k]));
   jset(SYNC_META_KEY, meta); jset(SYNC_OUT_KEY, out);
 }
 async function syncNow() {
