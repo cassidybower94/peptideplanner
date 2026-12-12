@@ -881,8 +881,8 @@ const ROLLOUT = [
   {name:'Beast Bites',   who:'Cassidy', what:'swaps in for powdered creatine'},
   {name:'Her Package',   who:'Cassidy', what:'with first meal · every other day for the first 2 weeks'},
   {name:'Fire Starter',  who:'Cassidy', what:'6 capsules with first meal'},
-  {name:'Vibe Check',    who:'Cassidy', what:'midday in luteal + menstrual phases · replaces standalone SAMe'},
-  {name:'Whole Package', who:'Mike',    what:'6 capsules with first meal'},
+  {name:'Vibe Check',    who:'Cassidy', what:'3 capsules midday with food, Mon-Fri · luteal + menstrual phases · replaces standalone SAMe'},
+  {name:'Whole Package', who:'Mike',    what:'6 capsules with first meal (label dose)'},
 ];
 function rolloutStart(name) { return getDoseInfo()['rollout|' + name] || ''; }
 function rolloutActive(name, date) { const s = rolloutStart(name); return !!s && s <= ymd(date); }
@@ -897,6 +897,7 @@ function suppFilter(items, date) {
   const repl = suppReplaced(date);
   return items.filter(i => {
     if (repl.has(i.name)) return false;
+    if (i.weekdaysOnly && (date.getDay() === 0 || date.getDay() === 6)) return false;
     if (i.rollout) {
       const s = rolloutStart(i.name);
       if (!s || s > ymd(date)) return false;
@@ -941,7 +942,7 @@ function rolloutCardHtml() {
     <div class="cy-sub">Add them one at a time, about 4 days apart. Organ capsules and flavored gummies can set off histamine reactions, and staggering shows you which one did. An item stays off your schedule until it has a start date.</div>
     <div class="cy-form"><button class="pill-btn" onclick="rolloutPlan()">Plan Cassidy's four, 4 days apart from today</button></div>
     <div class="ro-list">${rows}</div>
-    <div class="ci-saved">Doses come from the label details you shared (check them against your bottles). Vibe Check has no dose yet: use Add dose once you have the label.</div></div>`;
+    <div class="ci-saved">Doses come from the product labels and pages (Vibe Check from your photo). Check them against your bottles.</div></div>`;
 }
 
 function getDosesBase(date) {
@@ -1004,7 +1005,7 @@ function getDosesBase(date) {
 function getDoses(date) {
   const res = getDosesBase(date);
   if (rolloutActive('Whole Package', date))
-    res.m.push({name:'Whole Package', t:'6 capsules', mg:'', time:'mid', note:'with first meal · testicle, liver + whole blood extract · has liver, so check vitamin A before adding other liver products'});
+    res.m.push({name:'Whole Package', t:'6 capsules', mg:'', time:'mid', note:'label: 6 capsules once daily with first meal · testicle, liver + whole blood extract · if new to organ supplements, one retailer suggests 1-2 capsules for the first week, then adding 1 a day · has liver, so check vitamin A before adding other liver products'});
   return res;
 }
 
@@ -1708,6 +1709,7 @@ function setPhase(phase) {
   const map = {follicular:'phaseFollBtn', luteal:'phaseLutBtn', menstrual:'phaseMensBtn'};
   document.getElementById(map[phase]).classList.add('active');
   renderSupps();
+  tlRefreshAll();
 }
 
 // Is today a Biocidin day? Off Sat+Sun
@@ -1735,7 +1737,7 @@ const SUPP_BLOCKS = [
       {name:'MSM', note:'anti-inflammatory · hydration important', tag:'detox'},
       {name:'Omega-3 or Black Seed Oil', note:'anti-inflammatory + histamine support'},
       {name:'Creatine', note:'mitochondrial + cognitive support'},
-      {name:'Beast Bites', rollout:true, replaces:'Creatine', dose:'5 gummies', note:"swaps in for powdered creatine (don't take both) · 5 gummies ≈ 5 g Creapure, ~55 cal, 8 g sugar · check the label on your bag"},
+      {name:'Beast Bites', rollout:true, replaces:'Creatine', dose:'5 gummies', note:"swaps in for powdered creatine (don't take both) · 5 gummies = 5 g Creapure creatine · about 55-60 cal and 6-8 g sugar depending on flavor · check the label on your bag"},
       {name:'Electrolytes / mineral drops', note:'with water'},
     ]
   },
@@ -1791,7 +1793,7 @@ const SUPP_BLOCKS = [
     id:'pm', title:'PM · Nervous System Support', sub:'before bed · choose based on symptoms',
     color:'#3a6fa0', headBg:'rgba(91,143,199,.08)',
     items:[
-      {name:'Magnesium', note:'glycinate or threonate preferred · Vibe Check also has magnesium glycinate, count it toward your total'},
+      {name:'Magnesium', note:'glycinate or threonate preferred'},
       {name:'L-theanine', note:'calm without sedation'},
       {name:'Sourse Dream Bites', note:'sleep + recovery'},
       {name:'Nello SuperCalm', note:'cortisol + relaxation'},
@@ -1816,7 +1818,7 @@ const PHASE_ITEMS = {
   },
   luteal: {
     mid:[
-      {name:'Vibe Check', rollout:true, replaces:'SAMe', tag:'warn', note:"replaces standalone SAMe · has 5-HTP, SAMe, magnesium glycinate, PEA, L-tyrosine, B12 + minerals · keep 4+ hrs from Levothyroxine · 5-HTP + SAMe both act on serotonin and tyrosine is a thyroid precursor, so ask your prescriber · add the dose from the label"},
+      {name:'Vibe Check', rollout:true, replaces:'SAMe', weekdaysOnly:true, dose:'3 capsules', tag:'warn', note:"replaces standalone SAMe · with food, 5 days on / 2 days off (Sat + Sun off) · per 3 capsules: SAMe 400 mg, 5-HTP 100 mg, L-tyrosine 500 mg, PEA 300 mg, B12 10 mcg, small amounts of magnesium (32 mg), zinc and copper · label warns: do not use with antidepressants; 5-HTP and SAMe can interact with SSRIs, SNRIs and MAOIs · check with your prescriber first, since you take other medications and tyrosine is a thyroid precursor"},
     ],
     sub:'Luteal · Days 15–28 · progesterone dominant, higher inflammation',
     items:[
@@ -1824,20 +1826,20 @@ const PHASE_ITEMS = {
       {name:'Vitex (Chaste Tree)', note:'progesterone support · skip if on hormonal BC', tag:'warn'},
       {name:'SAMe', note:'mood + methylation · take earlier in day, away from protein'},
       {name:'P5P / B6', note:'PMS, mood, progesterone cofactor · increase if B-Complex dose insufficient'},
-      {name:'Magnesium Glycinate', note:'increase dose in luteal · anxiety + cramp prevention · Vibe Check also has magnesium glycinate, count it toward your total'},
+      {name:'Magnesium Glycinate', note:'increase dose in luteal · anxiety + cramp prevention'},
       {name:'DAO Enzyme', note:'histamine spikes higher in luteal · critical for MCAS', tag:'detox'},
       {name:'Quercetin', note:'mast cell stabilization · bump dose in luteal', tag:'detox'},
     ]
   },
   menstrual: {
     mid:[
-      {name:'Vibe Check', rollout:true, replaces:'SAMe', tag:'warn', note:"replaces standalone SAMe · has 5-HTP, SAMe, magnesium glycinate, PEA, L-tyrosine, B12 + minerals · keep 4+ hrs from Levothyroxine · 5-HTP + SAMe both act on serotonin and tyrosine is a thyroid precursor, so ask your prescriber · add the dose from the label"},
+      {name:'Vibe Check', rollout:true, replaces:'SAMe', weekdaysOnly:true, dose:'3 capsules', tag:'warn', note:"replaces standalone SAMe · with food, 5 days on / 2 days off (Sat + Sun off) · per 3 capsules: SAMe 400 mg, 5-HTP 100 mg, L-tyrosine 500 mg, PEA 300 mg, B12 10 mcg, small amounts of magnesium (32 mg), zinc and copper · label warns: do not use with antidepressants; 5-HTP and SAMe can interact with SSRIs, SNRIs and MAOIs · check with your prescriber first, since you take other medications and tyrosine is a thyroid precursor"},
     ],
     sub:'Menstrual · Days 1–5 · lowest hormones, highest inflammation + histamine',
     items:[
       {name:'Evening Primrose Oil', note:'continue from luteal'},
       {name:'SAMe', note:'mood support · earlier in day'},
-      {name:'Extra Magnesium', note:'cramps + nervous system · highest need window · Vibe Check also has magnesium glycinate, count it toward your total'},
+      {name:'Extra Magnesium', note:'cramps + nervous system · highest need window'},
       {name:'Ginger or Turmeric', note:'prostaglandin + anti-inflammatory support'},
       {name:'DAO Enzyme', note:'histamine peaks here · non-negotiable for MCAS', tag:'detox'},
       {name:'Quercetin', note:'mast cell stabilization · continue elevated dose', tag:'detox'},
