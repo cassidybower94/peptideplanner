@@ -892,7 +892,7 @@ const ROLLOUT = [
   {name:'Her Package',   who:'Cassidy', what:'with first meal · every other day for the first 2 weeks'},
   {name:'Fire Starter',  who:'Cassidy', what:'6 capsules with first meal'},
   {name:'Vibe Check',    who:'Cassidy', what:'3 capsules midday with food, Mon-Fri · luteal + menstrual phases · replaces standalone SAMe'},
-  {name:'Whole Package', who:'Mike',    what:'6 capsules with first meal (label dose)'},
+  {name:'Whole Package', who:'Mike',    what:'with first meal · 1–2 capsules in week 1, then +1 every 3 days up to 6'},
 ];
 function rolloutStart(name) { return getDoseInfo()['rollout|' + name] || ''; }
 function rolloutActive(name, date) { const s = rolloutStart(name); return !!s && s <= ymd(date); }
@@ -1011,11 +1011,23 @@ function getDosesBase(date) {
   return res;
 }
 
-// Mike's Whole Package joins his list from its start date (every day, with first meal)
+// Mike's Whole Package joins his list from its start date (every day, with first meal).
+// Build-up follows Heart & Soil's FAQ: 1-2 capsules a day for the first week, then add 1 capsule every 2-3 days up to the
+// label dose of 6 (this plan adds one every 3 days, the gentler end). "Edit dose" overrides the plan with whatever Mike is on.
+function wholePackagePlan(date) {
+  const start = rolloutStart('Whole Package');
+  const day = start ? dayDiff(date, fromYmd(start)) + 1 : 1;
+  const caps = day <= 7 ? null : Math.min(6, 2 + Math.ceil((day - 7) / 3));
+  return {day, dose: caps ? caps + ' capsules' : '1–2 capsules', building: !caps || caps < 6};
+}
 function getDoses(date) {
   const res = getDosesBase(date);
-  if (rolloutActive('Whole Package', date))
-    res.m.push({name:'Whole Package', t:'6 capsules', mg:'', time:'mid', note:'label: 6 capsules once daily with first meal · testicle, liver + whole blood extract · if new to organ supplements, one retailer suggests 1-2 capsules for the first week, then adding 1 a day · has liver, so check vitamin A before adding other liver products'});
+  if (rolloutActive('Whole Package', date)) {
+    const plan = wholePackagePlan(date), custom = getDoseInfo()['Whole Package'];
+    res.m.push({name:'Whole Package', t: custom || plan.dose, mg:'', time:'mid',
+      note: (plan.building ? `build-up day ${plan.day}: 1–2 capsules in week 1, then +1 every 3 days up to 6 (label dose), slower if sensitive · ` : 'label dose: 6 capsules once daily · ') +
+            'with first meal · testicle, liver + whole blood extract · has liver, so check vitamin A before adding other liver products'});
+  }
   return res;
 }
 
@@ -2399,7 +2411,7 @@ function tlCard(it, date, bg) {
     ${it.note ? `<div class="tl-note">${tlEsc(it.note)}</div>` : ''}
     <div class="tl-lines">${lines}</div>
     ${miss}
-    ${(it.kind === 'med' || it.kind === 'supp') ? doseBtn(it.name) : ''}
+    ${(it.kind === 'med' || it.kind === 'supp' || it.name === 'Whole Package') ? doseBtn(it.name) : ''}
   </div>`;
 }
 
