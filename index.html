@@ -318,6 +318,7 @@ button.tl-line:focus-visible,.tl-chip:focus-visible,.tl-miss:focus-visible{outli
 .cy-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--frame);border-radius:14px;padding:6px 12px;font-size:14px;}
 .dose-btn{border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:999px;min-height:32px;padding:0 12px;font:600 12px 'DM Sans',sans-serif;cursor:pointer;margin-left:6px;}
 .dose-btn:hover{background:var(--s2);}
+.dose-btn{white-space:nowrap;}
 .tl-card .dose-btn{border-color:#A33226;color:#A33226;margin:0;min-height:36px;align-self:flex-start;}
 .ci-hist{padding:10px 0;border-bottom:1px solid var(--border);}
 .ci-hist:last-child{border-bottom:none;}
@@ -438,6 +439,15 @@ button.tl-sbtn:focus-visible{outline:3px solid #3A1D1A;outline-offset:2px;}
 
 .tl-hid{background:var(--surface);border:1.5px solid var(--accent);border-radius:16px;padding:10px 14px;margin-bottom:18px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:14px;}
 .tl-hid .dose-btn{margin-left:0;}
+
+.ro-list{display:flex;flex-direction:column;gap:8px;margin-top:12px;}
+.ro-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto;gap:8px 14px;align-items:center;background:var(--frame);border-radius:16px;padding:10px 14px;}
+.ro-what{font-size:12px;color:var(--muted);margin-top:2px;}
+.ro-status{font-size:13px;font-weight:600;}
+.ro-ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+.ro-ctl input{font:14px 'DM Sans',sans-serif;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);padding:6px 8px;min-height:36px;}
+.ro-ctl .dose-btn{margin:0;}
+@media(max-width:768px){.ro-row{grid-template-columns:1fr;}}
 
 /* ── RESPONSIVE ── */
 @media(max-width:768px){
@@ -580,7 +590,7 @@ button.tl-sbtn:focus-visible{outline:3px solid #3A1D1A;outline-offset:2px;}
 
   <!-- PROTOCOL -->
   <div id="tab-protocol" class="vp">
-    <div class="slabel" style="margin-bottom:14px">Full Protocol · May 2026</div>
+    <div class="slabel" style="margin-bottom:14px">Full Protocol · <span id="protoLabel"></span></div>
     <div id="protoTools"></div>
     <div id="protoCards"></div>
     <div id="protoTable" style="display:none">
@@ -622,7 +632,7 @@ button.tl-sbtn:focus-visible{outline:3px solid #3A1D1A;outline-offset:2px;}
             <label style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;"><input type="checkbox" id="reset_mt2" checked> MT2 Loading</label>
             <label style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;"><input type="checkbox" id="reset_pin" checked> Pinealon</label>
             <label style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;"><input type="checkbox" id="reset_mots" checked> MOTS-c</label>
-            <label style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;"><input type="checkbox" id="reset_reta"> Retatrutide</label>
+            <label style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;"><input type="checkbox" id="reset_reta"> Retatrutide titration</label>
           </div>
         </div>
         <div style="margin-bottom:14px;">
@@ -664,6 +674,7 @@ button.tl-sbtn:focus-visible{outline:3px solid #3A1D1A;outline-offset:2px;}
 
   <!-- SUPPLEMENTS -->
   <div id="tab-supps" class="vp">
+    <div id="suppRollout"></div>
     <div id="suppBanners"></div>
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
       <div class="slabel" style="margin-bottom:0">Supplement Schedule · Cassidy</div>
@@ -690,6 +701,15 @@ const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 function pdate(s) { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); }
 function pymd(d) { return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 
+function endOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999); }
+// Retatrutide titration steps, counted from its start date: 5 weeks at 15t · 0.5mg, then 6 weeks at 30t · 1.0mg, then 45t · 1.5mg
+function retaDates() {
+  const start = pdate((typeof CFG !== 'undefined' && CFG && CFG.retaStart) || '2026-10-27');
+  const esc1 = new Date(start); esc1.setDate(start.getDate() + 35);
+  const esc2 = new Date(esc1);  esc2.setDate(esc1.getDate() + 42);
+  return {start, esc1, esc2};
+}
+
 function getProtocolConfig() {
   try {
     const saved = localStorage.getItem('pp_protocol_config');
@@ -697,6 +717,7 @@ function getProtocolConfig() {
   } catch(e) {}
   return {
     startDate: '2026-10-27',
+    retaStart: '2026-10-27',
     mt2LoadDays: ['2026-10-27','2026-10-29','2026-10-31','2026-11-02','2026-11-04','2026-11-06'],
     pinDays: 10,
     motsWeekdays: [2, 4],
@@ -768,29 +789,29 @@ function getEffectiveMT2LoadDays(cfg) {
 // Reta — restart Oct 27 2026 at 15t·0.5mg
 // Escalation: esc1 = Dec 1 2026 → 30t·1.0mg, esc2 = ~6wks after → 45t·1.5mg
 // Each missed Sunday pushes escalation out 1 week
-function getEffectiveRetaDose(date) {
-  const ms = getMissedStore();
-  const protocolStart = new Date(2026,9,27); // Oct 27
-  const esc1 = new Date(2026,11,1);  // Dec 1 → escalate to 1.0mg
-  const esc2 = new Date(2027,0,12);  // Jan 12 → escalate to 1.5mg
-  // Count missed Reta Sundays since Oct 27
-  let missedCount = 0;
-  let d = new Date(protocolStart);
-  while (d <= date) {
-    if (d.getDay() === 0) {
-      const mk = `${d.toDateString()}|Retatrutide`;
-      if (ms[mk]) missedCount++;
-    }
-    d.setDate(d.getDate() + 7);
+// Retatrutide is a Sunday dose. Tap "Miss" on a Sunday you skip and both step-ups move out one week for each miss.
+// Returns the missed Sundays (Date objects) from the titration start up to the given day.
+function retaMissedSundays(upTo, inclusive) {
+  const R = retaDates(), ms = getMissedStore(), out = [];
+  const d = new Date(R.start);
+  while (d.getDay() !== 0) d.setDate(d.getDate() + 1);   // first Sunday on or after the start date
+  const limit = new Date(upTo.getFullYear(), upTo.getMonth(), upTo.getDate());
+  if (inclusive) limit.setDate(limit.getDate() + 1);
+  for (; d < limit; d.setDate(d.getDate() + 7)) {
+    if (ms[`${d.toDateString()}|Retatrutide`]) out.push(new Date(d));
   }
-  const adjustedEsc1 = new Date(esc1);
-  adjustedEsc1.setDate(esc1.getDate() + missedCount * 7);
-  const adjustedEsc2 = new Date(esc2);
-  adjustedEsc2.setDate(esc2.getDate() + missedCount * 7);
-
-  if (date < protocolStart)    return {t:"15t", mg:"0.5mg", hold:false};
-  if (date < adjustedEsc1)     return {t:"15t", mg:"0.5mg", hold:false};
-  if (date < adjustedEsc2)     return {t:"30t", mg:"1.0mg", hold: missedCount > 0 && date >= esc1};
+  return out;
+}
+function getEffectiveRetaDose(date) {
+  const R = retaDates();
+  // A miss counts from the next Sunday on: the missed day and the rest of its week keep the planned dose
+  const ref = new Date(date.getFullYear(), date.getMonth(), date.getDate()); ref.setDate(ref.getDate() - ref.getDay());
+  const push = retaMissedSundays(ref, false).length * 7;
+  const adj1 = new Date(R.esc1); adj1.setDate(adj1.getDate() + push);
+  const adj2 = new Date(R.esc2); adj2.setDate(adj2.getDate() + push);
+  const held = (from, to) => push > 0 && date >= from && date < to;   // the planned step-up is being held back
+  if (date < adj1) return {t:"15t", mg:"0.5mg", hold: held(R.esc1, adj1)};
+  if (date < adj2) return {t:"30t", mg:"1.0mg", hold: held(R.esc2, adj2)};
   return {t:"45t", mg:"1.5mg", hold:false};
 }
 
@@ -863,7 +884,78 @@ function getSunDoses(date) {
   };
 }
 
-function getDoses(date) {
+// ─── NEW SUPPLEMENT ROLLOUT ───────────────────────────────────────────────────
+// New items stay off the schedule until a start date is set (add one at a time, about 4 days apart).
+// Start dates are kept with the other editable doses, so they sync with everything else.
+const ROLLOUT = [
+  {name:'Beast Bites',   who:'Cassidy', what:'swaps in for powdered creatine'},
+  {name:'Her Package',   who:'Cassidy', what:'with first meal · every other day for the first 2 weeks'},
+  {name:'Fire Starter',  who:'Cassidy', what:'6 capsules with first meal'},
+  {name:'Vibe Check',    who:'Cassidy', what:'3 capsules midday with food, Mon-Fri · luteal + menstrual phases · replaces standalone SAMe'},
+  {name:'Whole Package', who:'Mike',    what:'6 capsules with first meal (label dose)'},
+];
+function rolloutStart(name) { return getDoseInfo()['rollout|' + name] || ''; }
+function rolloutActive(name, date) { const s = rolloutStart(name); return !!s && s <= ymd(date); }
+function suppReplaced(date) {
+  const out = new Set();
+  const scan = it => { if (it.replaces && rolloutActive(it.name, date)) out.add(it.replaces); };
+  SUPP_BLOCKS.forEach(b => b.items.forEach(scan));
+  Object.values(PHASE_ITEMS).forEach(p => { (p.items || []).forEach(scan); (p.mid || []).forEach(scan); });
+  return out;
+}
+function suppFilter(items, date) {
+  const repl = suppReplaced(date);
+  return items.filter(i => {
+    if (repl.has(i.name)) return false;
+    if (i.weekdaysOnly && (date.getDay() === 0 || date.getDay() === 6)) return false;
+    if (i.rollout) {
+      const s = rolloutStart(i.name);
+      if (!s || s > ymd(date)) return false;
+      if (i.altDays) { const off = dayDiff(date, fromYmd(s)); if (off < i.altDays && off % 2 !== 0) return false; }
+    }
+    return true;
+  });
+}
+// The items shown for a supplement block on a given date
+function suppBlockItems(b, date) {
+  const raw = b.id === 'phase' ? PHASE_ITEMS[suppPhase].items : b.id === 'phase_mid' ? (PHASE_ITEMS[suppPhase].mid || []) : b.items;
+  return suppFilter(raw, date);
+}
+function rolloutWrite(name, v) {
+  const info = getDoseInfo(), k = 'rollout|' + name;
+  if (v) info[k] = v; else delete info[k];
+  jset(DOSE_KEY, info);
+  syncQueue('dose', k, v || null, !v);
+}
+function rolloutRefresh() {
+  renderSupps(); tlRefreshAll();
+  if (tlIsActive('tab-tracker')) renderTrackerExtras();
+}
+function rolloutSet(name, v) { rolloutWrite(name, v); rolloutRefresh(); }
+function rolloutPlan() {
+  ['Beast Bites', 'Her Package', 'Fire Starter', 'Vibe Check'].forEach((n, i) => {
+    const d = new Date(TODAY); d.setDate(TODAY.getDate() + i * 4); rolloutWrite(n, ymd(d));
+  });
+  rolloutRefresh();
+}
+function rolloutCardHtml() {
+  const t = ymd(TODAY);
+  const rows = ROLLOUT.map(r => {
+    const st = rolloutStart(r.name);
+    const status = !st ? 'Not started' : st > t ? `Starts ${fmtShort(fromYmd(st))}` : `Started ${fmtShort(fromYmd(st))} · day ${dayDiff(TODAY, fromYmd(st)) + 1}`;
+    return `<div class="ro-row"><div class="ro-main"><b>${tlEsc(r.name)}</b> <span class="tl-tag">${r.who}</span><div class="ro-what">${tlEsc(r.what)}</div></div>
+      <div class="ro-status">${status}</div>
+      <div class="ro-ctl"><input type="date" value="${st}" aria-label="Start date for ${tlEsc(r.name)}" onchange="rolloutSet('${r.name}', this.value)">
+      <button class="dose-btn" onclick="rolloutSet('${r.name}', '${t}')">Start today</button>${st ? `<button class="dose-btn" onclick="rolloutSet('${r.name}', '')">Clear</button>` : ''}</div></div>`;
+  }).join('');
+  return `<div class="ci-wrap"><div class="tl-sum-top"><h2>New supplements</h2></div>
+    <div class="cy-sub">Add them one at a time, about 4 days apart. Organ capsules and flavored gummies can set off histamine reactions, and staggering shows you which one did. An item stays off your schedule until it has a start date.</div>
+    <div class="cy-form"><button class="pill-btn" onclick="rolloutPlan()">Plan Cassidy's four, 4 days apart from today</button></div>
+    <div class="ro-list">${rows}</div>
+    <div class="ci-saved">Doses come from the product labels and pages (Vibe Check from your photo). Check them against your bottles.</div></div>`;
+}
+
+function getDosesBase(date) {
   const dow  = date.getDay();
   const ds   = date.toDateString();
   const inPin   = date >= PIN_START && date <= PIN_END;
@@ -876,7 +968,7 @@ function getDoses(date) {
     SAT_C.forEach(d => res.c.push({...d}));
     SAT_M.forEach(d => res.m.push({...d}));
     if (isMT2Load)
-      res.c.push({name:"MT2 🔶 LOADING",t:"10t",mg:"0.50mg",time:"load",note:"EOD · Cass · thru Jun 19"});
+      res.c.push({name:"MT2 🔶 LOADING",t:"10t",mg:"0.50mg",time:"load",note:`EOD · Cass · thru ${fmtShort(MT2_LOAD_END)}`});
     if (isMT2Maint)
       res.c.push({name:"MT2",t:"5t",mg:"0.25mg",time:"eve",note:"Sat maintenance · Cass only"});
     if (inPin) {
@@ -890,7 +982,7 @@ function getDoses(date) {
     sun.c.forEach(d => res.c.push({...d}));
     sun.m.forEach(d => res.m.push({...d}));
     if (isMT2Load)
-      res.c.push({name:"MT2 🔶 LOADING",t:"10t",mg:"0.50mg",time:"load",note:"EOD · Cass · thru Jun 19"});
+      res.c.push({name:"MT2 🔶 LOADING",t:"10t",mg:"0.50mg",time:"load",note:`EOD · Cass · thru ${fmtShort(MT2_LOAD_END)}`});
     if (inPin) {
       res.c.push({name:"Pinealon",t:"6t",mg:"0.20mg",time:"early"});
       res.m.push({name:"Pinealon",t:"6t",mg:"0.20mg",time:"early"});
@@ -907,7 +999,7 @@ function getDoses(date) {
     res.m.push({name:d.name,t:d.m.t,mg:d.m.mg,time:d.time});
   });
   if (isMT2Load)
-    res.c.push({name:"MT2 🔶 LOADING",t:"10t",mg:"0.50mg",time:"load",note:"EOD · Cass · thru Jun 19"});
+    res.c.push({name:"MT2 🔶 LOADING",t:"10t",mg:"0.50mg",time:"load",note:`EOD · Cass · thru ${fmtShort(MT2_LOAD_END)}`});
   if (inPin) {
     res.c.push({name:"Pinealon",t:"6t",mg:"0.20mg",time:"early"});
     res.m.push({name:"Pinealon",t:"6t",mg:"0.20mg",time:"early"});
@@ -916,6 +1008,14 @@ function getDoses(date) {
     res.c.push({name:"MOTS-c",t:"10t",mg:"0.5mg",time:"early"});
     res.m.push({name:"MOTS-c",t:"10t",mg:"0.5mg",time:"early"});
   }
+  return res;
+}
+
+// Mike's Whole Package joins his list from its start date (every day, with first meal)
+function getDoses(date) {
+  const res = getDosesBase(date);
+  if (rolloutActive('Whole Package', date))
+    res.m.push({name:'Whole Package', t:'6 capsules', mg:'', time:'mid', note:'label: 6 capsules once daily with first meal · testicle, liver + whole blood extract · if new to organ supplements, one retailer suggests 1-2 capsules for the first week, then adding 1 a day · has liver, so check vitamin A before adding other liver products'});
   return res;
 }
 
@@ -1195,22 +1295,26 @@ function initToday() {
   // Banners — dynamic based on current date
   const banners = [];
   const ds = TODAY.toDateString();
-  if (TODAY < new Date(2026,5,9)) {
-    banners.push(`<div class="banner warn">⏳ Protocol restarts Oct 27 — MT2 loading, Pinealon cycle, MOTS-c all begin</div>`);
+  if (TODAY < PIN_START) {
+    banners.push(`<div class="banner warn">⏳ Protocol starts ${fmtShort(PIN_START)} — MT2 loading, Pinealon cycle, MOTS-c all begin</div>`);
   }
   if (MT2_LOAD_DAYS.includes(ds)) {
     const n = MT2_LOAD_DAYS.indexOf(ds) + 1;
-    banners.push(`<div class="banner load">🔶 MT2 Loading — Dose ${n} of 6 tonight · 10t · 0.50mg · Evening · Cass only · Completes Nov 6</div>`);
+    banners.push(`<div class="banner load">🔶 MT2 Loading — Dose ${n} of ${MT2_LOAD_DAYS.length} tonight · 10t · 0.50mg · Evening · Cass only · Completes ${fmtShort(MT2_LOAD_END)}</div>`);
   }
   if (TODAY >= MT2_MAINT_START && TODAY.getDay() === 6) {
     banners.push(`<div class="banner load">💉 MT2 Maintenance · 5t · 0.25mg · Cass only</div>`);
   }
   if (TODAY >= PIN_START && TODAY <= PIN_END) {
-    banners.push(`<div class="banner warn">🌀 Pinealon cycle active · thru Nov 5 · 6t · 0.20mg Early AM</div>`);
+    banners.push(`<div class="banner warn">🌀 Pinealon cycle active · thru ${fmtShort(PIN_END)} · 6t · 0.20mg Early AM</div>`);
   }
-  const jun7 = new Date(2026,5,7), jun14 = new Date(2026,5,14);
-  if (TODAY >= jun7 && TODAY < jun14) {
-    banners.push(`<div class="banner warn">📋 Dec 1 check-in — confirm with prescriber before escalating Reta to 1.0mg</div>`);
+  // A week before each Retatrutide step-up, remind to check with the prescriber
+  {
+    const R = retaDates(), ms = getMissedStore();
+    [[R.esc1, '30t · 1.0mg'], [R.esc2, '45t · 1.5mg']].forEach(([d, dose]) => {
+      const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate())) / 86400000);
+      if (days >= 0 && days <= 7) banners.push(`<div class="banner warn">📋 Reta check-in — step-up to ${dose} is due ${fmtShort(d)} (${days === 0 ? 'today' : 'in ' + days + ' day' + (days > 1 ? 's' : '')}). Confirm with your prescriber before escalating.</div>`);
+    });
   }
   document.getElementById('todayBanners').innerHTML = banners.join('');
 
@@ -1339,10 +1443,20 @@ const PROTO = [
   {name:"Pinealon",    sub:"Oct 27–Nov 5 cycle · early AM · 3ml recon",               ct:"6t",cm:"0.20mg",mt:"6t",mm:"0.20mg",who:"both"},
 ];
 
+// Row copy that mentions dates comes from the saved protocol settings, so a reset updates it
+function protoSub(p) {
+  const f = fmtShort, nm = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+  if (p.name === 'MT2 LOADING') return `EOD eve ${f(new Date(MT2_LOAD_DAYS[0]))}–${f(MT2_LOAD_END)} · Sat maint ${f(MT2_MAINT_START)}+`;
+  if (p.name === 'MOTS-c')      return `${MOTS_DAYS.map(d => nm[d]).join(' + ')} · ${MOTS_DAYS.length === 2 ? 'twice weekly' : MOTS_DAYS.length + ' days a week'} · from ${f(MOTS_START)}`;
+  if (p.name === 'Pinealon')    return `${f(PIN_START)}–${f(PIN_END)} cycle · early AM · 3ml recon`;
+  return p.sub;
+}
 function initProtocol() {
+  const lbl = document.getElementById('protoLabel');
+  if (lbl) lbl.textContent = TODAY.toLocaleDateString('en-US', {month:'long', year:'numeric'});
   document.getElementById('protoRows').innerHTML = PROTO.map(p => `
     <div class="ptrow">
-      <div><div class="pt-name">${p.name}</div><div class="pt-sub">${p.sub}</div></div>
+      <div><div class="pt-name">${p.name}</div><div class="pt-sub">${protoSub(p)}</div></div>
       <div class="pt-dose"><span class="ct">${p.ct}</span>${p.cm?` <span class="dm">· ${p.cm}</span>`:''}</div>
       <div class="pt-dose"><span class="bt">${p.mt}</span>${p.mm?` <span class="dm">· ${p.mm}</span>`:''}</div>
       <div><span class="who ${p.who==='both'?'who-both':'who-cass'}">${p.who==='both'?'Both':'Cass only'}</span></div>
@@ -1351,6 +1465,23 @@ function initProtocol() {
 }
 
 // ─── SUNDAY PREP ──────────────────────────────────────────────────────────────
+function sundayCycleItems() {
+  const f = fmtShort, T = TODAY, nm = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+  const first = new Date(MT2_LOAD_DAYS[0]);
+  const mt2 = T < first ? `Loading starts ${f(first)} · EOD thru ${f(MT2_LOAD_END)} · maint 5t ${f(MT2_MAINT_START)}+`
+            : T <= endOfDay(MT2_LOAD_END) ? `Loading EOD thru ${f(MT2_LOAD_END)} · maint 5t ${f(MT2_MAINT_START)}+`
+            : `Loading finished ${f(MT2_LOAD_END)} · maint 5t Saturdays from ${f(MT2_MAINT_START)}`;
+  const mots = T < MOTS_START ? {icon:'⏳', note:`Inactive until ${f(MOTS_START)} · do not recon yet`}
+                              : {icon:'✅', note:`Active ${MOTS_DAYS.map(d => nm[d]).join(' + ')} · recon when the vial runs low`};
+  const pin = T < PIN_START ? {icon:'⏳', note:`Inactive until ${f(PIN_START)} · do not recon yet`}
+            : T <= PIN_END  ? {icon:'✅', note:`Cycle active thru ${f(PIN_END)} · recon when the vial runs low`}
+            : {icon:'⏳', note:`Cycle finished ${f(PIN_END)} · do not recon until the next cycle`};
+  return [
+    {type:'ok', icon:'✅', name:'MT2 (Cass)', note:mt2},
+    {type:'ok', icon:mots.icon, name:'MOTS-c', note:mots.note},
+    {type:'ok', icon:pin.icon, name:'Pinealon', note:pin.note},
+  ];
+}
 function initSunday() {
   const ns = new Date(TODAY);
   ns.setDate(TODAY.getDate() + ((7 - TODAY.getDay()) % 7 || 7));
@@ -1363,9 +1494,7 @@ function initSunday() {
     {type:"ok",  icon:"✅",name:"CJC w/ DAC",  note:"2/3 partial · Mike draws first · 15t · 0.50mg"},
     {type:"ok",  icon:"✅",name:"DSIP",        note:"1/3 partial · use first · 6t · 0.3mg daily"},
     {type:"ok",  icon:"✅",name:"Selank",      note:"1/2 partial · use first · 12t · 0.4mg daily"},
-    {type:"ok",  icon:"✅",name:"MT2 (Cass)",  note:"Loading EOD Oct 27–Nov 6 · maint 5t Nov 14+"},
-    {type:"ok",  icon:"⏳",name:"MOTS-c",      note:"Inactive until May 18 · do not recon yet"},
-    {type:"ok",  icon:"⏳",name:"Pinealon",    note:"Inactive until May 18 · do not recon yet"},
+    ...sundayCycleItems(),
   ];
   document.getElementById('prepGrid').innerHTML = items.map(p =>`
     <div class="prep-card ${p.type}">
@@ -1470,7 +1599,7 @@ function getSchedule(dayLabel) {
       {who:"cass", name:"Pepcid AC", dose:"1 dose", note:"4hrs after Levo"},
     ]});
     blocks.push({time:"Evening · 5–7pm", window:"Cass only", color:"#7355a8", rows:[
-      {who:"cass", name:"MT2", dose:"5t · 0.25mg", note:"Sat maintenance · from Nov 14"},
+      {who:"cass", name:"MT2", dose:"5t · 0.25mg", note:`Sat maintenance · from ${fmtShort(MT2_MAINT_START)}`},
     ]});
     blocks.push({time:"Before Bed", window:"fixed nightly", color:"#5b8fc7", rows:[
       {who:"cass", name:"Naltrexone 50mg + Magnesium glycinate", dose:"fixed", note:"💊 Together every night"},
@@ -1490,8 +1619,8 @@ function getSchedule(dayLabel) {
   ];
   if (altSS31) earlyAMRows.push({who:"both", name:"SS-31", dose:"30t · 1.0mg", note:"Mon/Wed/Fri"});
   if (altNAD)  earlyAMRows.push({who:"both", name:"NAD+",  dose:"50t · 50mg",  note:"Tue · Thu"});
-  earlyAMRows.push({who:"both", name:"Pinealon", dose:"6t · 0.20mg", note:"Oct 27–Nov 5"});
-  earlyAMRows.push({who:"both", name:"MOTS-c",   dose:"10t · 0.5mg",  note:"Tue+Thu from Oct 27"});
+  earlyAMRows.push({who:"both", name:"Pinealon", dose:"6t · 0.20mg", note:`${fmtShort(PIN_START)}–${fmtShort(PIN_END)}`});
+  earlyAMRows.push({who:"both", name:"MOTS-c",   dose:"10t · 0.5mg",  note:`${MOTS_DAYS.map(d => ['','Mon','Tue','Wed','Thu','Fri'][d]).join('+')} from ${fmtShort(MOTS_START)}`});
   blocks.push({time:"Early AM · 8–10am", window:"Levo first · then fasted supps · then peptides", color:"#3d7a5c", rows:earlyAMRows});
 
   const mealRows = [
@@ -1527,7 +1656,7 @@ function getSchedule(dayLabel) {
     {who:"cass", name:"CJC/Ipam", dose:"6t · 0.20mg",  note:"Cass"},
     {who:"mike", name:"CJC/Ipam", dose:"15t · 0.50mg", note:"Mike"},
     {who:"both", name:"DSIP",     dose:"6t · 0.3mg",   note:"Both every night"},
-    {who:"cass", name:"MT2 🔶 LOADING", dose:"10t · 0.50mg", note:"EOD thru Nov 6"},
+    {who:"cass", name:"MT2 🔶 LOADING", dose:"10t · 0.50mg", note:`EOD thru ${fmtShort(MT2_LOAD_END)}`},
   ];
   blocks.push({time:"Night · 8–10pm", window:"before bed", color:"#3a6fa0", rows:nightRows});
 
@@ -1619,6 +1748,7 @@ function setPhase(phase) {
   const map = {follicular:'phaseFollBtn', luteal:'phaseLutBtn', menstrual:'phaseMensBtn'};
   document.getElementById(map[phase]).classList.add('active');
   renderSupps();
+  tlRefreshAll();
 }
 
 // Is today a Biocidin day? Off Sat+Sun
@@ -1646,6 +1776,7 @@ const SUPP_BLOCKS = [
       {name:'MSM', note:'anti-inflammatory · hydration important', tag:'detox'},
       {name:'Omega-3 or Black Seed Oil', note:'anti-inflammatory + histamine support'},
       {name:'Creatine', note:'mitochondrial + cognitive support'},
+      {name:'Beast Bites', rollout:true, replaces:'Creatine', dose:'5 gummies', note:"swaps in for powdered creatine (don't take both) · 5 gummies = 5 g Creapure creatine · about 55-60 cal and 6-8 g sugar depending on flavor · check the label on your bag"},
       {name:'Electrolytes / mineral drops', note:'with water'},
     ]
   },
@@ -1656,12 +1787,19 @@ const SUPP_BLOCKS = [
       {name:'Digestive enzymes', note:'with every meal'},
       {name:'L-Glutamine', note:'gut lining support'},
       {name:'Zinc', note:'with food only · if tolerated'},
+      {name:'Her Package', rollout:true, altDays:14, dose:'1 capsule', tag:'warn', note:"grass-fed ovary, uterus, fallopian tubes, liver + kidney · label: 1 capsule every other day for 2 weeks, then add 1 capsule every 2 weeks · many women feel best on 1 a day · contains liver, so check vitamin A before adding other liver or organ products"},
+      {name:'Fire Starter', rollout:true, dose:'6 capsules', note:'suet/tallow, a fat source (~3 g fat, 27 cal per serving) · take with your first meal, not in the fasted Reta window · pairs with Her Package'},
     ]
   },
   {
     id:'phase', title:'Cycle Phase Adds', sub: null, // filled dynamically
     color:'#7355a8', headBg:'rgba(155,127,199,.08)',
     items:[] // filled dynamically
+  },
+  {
+    id:'phase_mid', title:'Midday · Mood Support (cycle)', sub:'with food · 4+ hrs after Levothyroxine · luteal + menstrual',
+    color:'#7355a8', headBg:'rgba(155,127,199,.08)',
+    items:[] // filled dynamically from PHASE_ITEMS[phase].mid
   },
   {
     id:'detox_mid', title:'Midday / ~2pm · Detox Layer', sub:'empty-ish stomach preferred · Mon–Fri only',
@@ -1706,6 +1844,7 @@ const SUPP_BLOCKS = [
 
 const PHASE_ITEMS = {
   follicular: {
+    mid:[],
     sub:'Follicular · Days 1–13 · rising estrogen, higher energy',
     items:[
       {name:'Maca Root', note:'estrogen support, energy, libido'},
@@ -1717,6 +1856,9 @@ const PHASE_ITEMS = {
     ]
   },
   luteal: {
+    mid:[
+      {name:'Vibe Check', rollout:true, replaces:'SAMe', weekdaysOnly:true, dose:'3 capsules', tag:'warn', note:"replaces standalone SAMe · with food, 5 days on / 2 days off (Sat + Sun off) · per 3 capsules: SAMe 400 mg, 5-HTP 100 mg, L-tyrosine 500 mg, PEA 300 mg, B12 10 mcg, small amounts of magnesium (32 mg), zinc and copper · label warns: do not use with antidepressants; 5-HTP and SAMe can interact with SSRIs, SNRIs and MAOIs · check with your prescriber first, since you take other medications and tyrosine is a thyroid precursor"},
+    ],
     sub:'Luteal · Days 15–28 · progesterone dominant, higher inflammation',
     items:[
       {name:'Evening Primrose Oil', note:'prostaglandin balance, reduce cramping'},
@@ -1729,6 +1871,9 @@ const PHASE_ITEMS = {
     ]
   },
   menstrual: {
+    mid:[
+      {name:'Vibe Check', rollout:true, replaces:'SAMe', weekdaysOnly:true, dose:'3 capsules', tag:'warn', note:"replaces standalone SAMe · with food, 5 days on / 2 days off (Sat + Sun off) · per 3 capsules: SAMe 400 mg, 5-HTP 100 mg, L-tyrosine 500 mg, PEA 300 mg, B12 10 mcg, small amounts of magnesium (32 mg), zinc and copper · label warns: do not use with antidepressants; 5-HTP and SAMe can interact with SSRIs, SNRIs and MAOIs · check with your prescriber first, since you take other medications and tyrosine is a thyroid precursor"},
+    ],
     sub:'Menstrual · Days 1–5 · lowest hormones, highest inflammation + histamine',
     items:[
       {name:'Evening Primrose Oil', note:'continue from luteal'},
@@ -1748,7 +1893,7 @@ function suppRow(block, item) {
   return `<div class="supp-row ${done?'done':''}" onclick="tapSupp(this,'${block}','${item.name.replace(/'/g,"\\'")}')">
     <div class="supp-chk"><span class="supp-chk-mark">✓</span></div>
     <div>
-      <div class="supp-name">${item.name}${getDoseInfo()[item.name] ? ` <b class="supp-dose">· ${tlEsc(getDoseInfo()[item.name])}</b>` : ''}</div>
+      <div class="supp-name">${item.name}${(getDoseInfo()[item.name] || item.dose) ? ` <b class="supp-dose">· ${tlEsc(getDoseInfo()[item.name] || item.dose)}</b>` : ''}</div>
       <div class="supp-note">${item.note} ${doseBtn(item.name)}</div>
     </div>
     ${tagHtml}
@@ -1783,11 +1928,8 @@ function renderSupps() {
   // Build blocks
   const blocks = SUPP_BLOCKS.map(block => {
     // Phase block — fill dynamically
-    if (block.id === 'phase') {
-      const phaseData = PHASE_ITEMS[suppPhase];
-      block.sub = phaseData.sub;
-      block.items = phaseData.items;
-    }
+    if (block.id === 'phase') block.sub = PHASE_ITEMS[suppPhase].sub;
+    if (block.id === 'phase_mid' && !suppBlockItems(block, TODAY).length) return '';
     // Skip Biocidin block on weekends
     if (block.id === 'detox_mid' && !isBiocinDay()) {
       return `<div class="supp-block">
@@ -1797,7 +1939,7 @@ function renderSupps() {
         </div>
       </div>`;
     }
-    const rows = block.items.map(item => suppRow(block.id, item)).join('');
+    const rows = suppBlockItems(block, TODAY).map(item => suppRow(block.id, item)).join('');
     return `<div class="supp-block">
       <div class="supp-block-head" style="background:${block.headBg}">
         <span class="supp-block-title" style="color:${block.color}">${block.title}</span>
@@ -1807,6 +1949,7 @@ function renderSupps() {
     </div>`;
   }).join('');
 
+  const ro = document.getElementById('suppRollout'); if (ro) ro.innerHTML = rolloutCardHtml();
   document.getElementById('suppBanners').innerHTML = cycleBanner() + bannerHtml;
   document.getElementById('suppContent').innerHTML = blocks;
 }
@@ -1842,24 +1985,21 @@ function initSettings() {
   const retaEl = document.getElementById('retaStatus');
   if (retaEl) {
     const current = getEffectiveRetaDose(TODAY);
-    const missedSundays = (() => {
-      const ms = getMissedStore();
-      let count = 0;
-      const start = new Date(2026,9,27);
-      let d = new Date(start);
-      while (d <= TODAY) {
-        if (d.getDay() === 0 && ms[`${d.toDateString()}|Retatrutide`]) count++;
-        d.setDate(d.getDate() + 7);
-      }
-      return count;
-    })();
-    const adjEsc = new Date(2026,11,1);
-    adjEsc.setDate(adjEsc.getDate() + missedSundays * 7);
+    const R = retaDates();
+    const missedList = retaMissedSundays(TODAY, true), missedSundays = missedList.length;
+    const push = missedSundays * 7;
+    const adj1 = new Date(R.esc1); adj1.setDate(adj1.getDate() + push);
+    const adj2 = new Date(R.esc2); adj2.setDate(adj2.getDate() + push);
+    const fmtFull = d => d.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'});
+    const nextEsc = current.t === '15t' ? `${fmtFull(adj1)} → 30t · 1.0mg`
+                  : current.t === '30t' ? `${fmtFull(adj2)} → 45t · 1.5mg`
+                  : 'None left. At the final step (45t · 1.5mg)';
     retaEl.innerHTML = `
       <div style="font-family:'DM Mono',monospace;font-size:12px;display:grid;gap:8px;">
         <div><span style="color:var(--muted)">Current dose</span> &nbsp;<strong style="color:var(--accent)">${current.t} · ${current.mg}</strong></div>
-        <div><span style="color:var(--muted)">Missed Sundays</span> &nbsp;<strong style="color:${missedSundays>0?'var(--danger)':'var(--green)'}">${missedSundays === 0 ? '✅ None' : '⚠️ ' + missedSundays + ' missed'}</strong></div>
-        <div><span style="color:var(--muted)">Next escalation</span> &nbsp;<strong>${adjEsc.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}${missedSundays>0?' (pushed '+missedSundays+' wk)':''}</strong></div>
+        <div><span style="color:var(--muted)">Missed Sundays</span> &nbsp;<strong style="color:${missedSundays>0?'var(--danger)':'var(--green)'}">${missedSundays === 0 ? '✅ None' : '⚠️ ' + missedSundays + ' missed (' + missedList.map(d => fmtShort(d)).join(', ') + ')'}</strong></div>
+        <div><span style="color:var(--muted)">Titration started</span> &nbsp;<strong>${fmtFull(R.start)}</strong></div>
+        <div><span style="color:var(--muted)">Next escalation</span> &nbsp;<strong>${nextEsc}${missedSundays>0?' (pushed '+missedSundays+' wk)':''}</strong></div>
         ${current.hold ? `<div style="color:var(--danger);font-weight:700;">⚠️ HOLD — do not titrate up yet. Last Sunday was missed.</div>` : ''}
         <div style="color:var(--muted);font-size:11px;">Tap "Miss" on Retatrutide in the Today tab on any Sunday you skip. Escalation date adjusts automatically.</div>
       </div>`;
@@ -1886,6 +2026,10 @@ function applyProtocolReset() {
   if (document.getElementById('reset_pin').checked || document.getElementById('reset_mots').checked) {
     cfg.startDate = startStr;
   }
+  if (document.getElementById('reset_reta').checked) {
+    if (!confirm('Restart Retatrutide titration on ' + startStr + '? It will go back to 15t · 0.5mg, then step up after 5 weeks and again 6 weeks later.')) return;
+    cfg.retaStart = startStr;
+  }
 
   // MOTS-c days
   const motsWeekdays = [];
@@ -1903,7 +2047,7 @@ function applyProtocolReset() {
   if (document.getElementById('reset_mt2').checked)  compounds.push('MT2 Loading');
   if (document.getElementById('reset_pin').checked)  compounds.push('Pinealon');
   if (document.getElementById('reset_mots').checked) compounds.push('MOTS-c');
-  if (document.getElementById('reset_reta').checked) compounds.push('Retatrutide (date ref only)');
+  if (document.getElementById('reset_reta').checked) compounds.push('Retatrutide titration');
 
   alert(`✅ Updated: ${compounds.join(', ')}\nStart: ${startStr}\nReloading...`);
   window.location.reload();
@@ -1955,6 +2099,7 @@ function toggleMissed(date, name) {
   const s = getMissedStore(), k = missedKey(date, name);
   if (s[k]) delete s[k]; else s[k] = Date.now();
   saveMissedStore(s);
+  syncQueue('dose', 'missed|' + k, s[k] || null, !s[k]);
 }
 
 // Reta titration hold logic — if Reta was missed last Sunday, hold current dose
@@ -2154,7 +2299,7 @@ function tlPickNow(list, h) {
   return id;
 }
 const TL_BUCKET = {early:'early', sun:'sun', mid:'mid', evepm:'evepm', eve:'eve', load:'eve', night:'night'};
-const TL_SUPP_SLOT = {am_fasted:'early', am_food:'mid', phase:'mid', detox_mid:'midday', binder:'binder', pm:'bed', histamine:'asneeded'};
+const TL_SUPP_SLOT = {am_fasted:'early', am_food:'mid', phase:'mid', phase_mid:'midday', detox_mid:'midday', binder:'binder', pm:'bed', histamine:'asneeded'};
 const TL_TITRATING = ['Retatrutide','MT2','Pinealon','MOTS-c'];
 const TL_CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
@@ -2221,10 +2366,10 @@ function tlBuild(date) {
   const dow = date.getDay(), biocin = dow !== 0 && dow !== 6;
   SUPP_BLOCKS.forEach(b => {
     if (b.id === 'detox_mid' && !biocin) return;
-    const items = b.id === 'phase' ? PHASE_ITEMS[suppPhase].items : b.items;
+    const items = suppBlockItems(b, date);
     items.forEach(i => {
       slots[TL_SUPP_SLOT[b.id]].push({kind:'supp', block:b.id, name:i.name, note:i.note||'', tag:i.tag||'', lines:[
-        {person:'supp', label:'Cass', amount: getDoseInfo()[i.name] || '', done: isToday && isSuppDone(b.id, i.name), live:isToday}
+        {person:'supp', label:'Cass', amount: getDoseInfo()[i.name] || i.dose || '', done: isToday && isSuppDone(b.id, i.name), live:isToday}
       ]});
     });
   });
@@ -2684,7 +2829,7 @@ function suppItemsFor(date) {
   const dow = date.getDay(), biocin = dow !== 0 && dow !== 6, out = [];
   SUPP_BLOCKS.forEach(b => {
     if (b.id === 'detox_mid' && !biocin) return;
-    (b.id === 'phase' ? PHASE_ITEMS[suppPhase].items : b.items).forEach(i => out.push({block:b.id, name:i.name, tag:i.tag || ''}));
+    suppBlockItems(b, date).forEach(i => out.push({block:b.id, name:i.name, tag:i.tag || ''}));
   });
   return out;
 }
@@ -2770,7 +2915,7 @@ function renderProtoCards() {
     return `<div class="tl-card pr-card" style="background:${bg}">
       <div class="pr-top"><div class="pr-ic">${protoIcon(i, c1, c2)}</div><span class="tl-tag">${st.state}</span></div>
       <div class="tl-name">${tlEsc(p.name)}</div>
-      <div class="tl-note">${tlEsc(p.sub)}</div>
+      <div class="tl-note">${tlEsc(protoSub(p))}</div>
       <div class="tl-lines"><div class="tl-line ro"><span class="tl-who">Cass</span><span class="tl-amt">${tlEsc(cass)}</span></div>
       ${mike ? `<div class="tl-line ro"><span class="tl-who">Mike</span><span class="tl-amt">${tlEsc(mike)}</span></div>` : ''}</div>
       ${st.pct !== null ? `<div class="tl-track pr-track" role="img" aria-label="${tlEsc(st.label)}"><div style="width:${st.pct}%"></div></div>` : ''}
@@ -2814,9 +2959,13 @@ function syncNewCode() {
   return syncFmt(Array.from(r).map(b => A[b % 32]).join(''));
 }
 async function syncRpc(fn, body) {
-  const r = await fetch(SB_URL + '/rest/v1/rpc/' + fn, {method:'POST', headers:{'Content-Type':'application/json', apikey:SB_KEY, Authorization:'Bearer ' + SB_KEY}, body:JSON.stringify(body)});
-  if (!r.ok) throw new Error(r.status);
-  return r.json();
+  // A hung connection (weak signal, in-flight wifi) is cut off after 15 s instead of leaving the app stuck
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 15000);
+  try {
+    const r = await fetch(SB_URL + '/rest/v1/rpc/' + fn, {method:'POST', signal:ac.signal, headers:{'Content-Type':'application/json', apikey:SB_KEY, Authorization:'Bearer ' + SB_KEY}, body:JSON.stringify(body)});
+    if (!r.ok) throw new Error(r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); }
 }
 function syncMeta() { return jget(SYNC_META_KEY, {}); }
 
@@ -2830,24 +2979,26 @@ function syncQueue(kind, key, value, deleted) {
   jset(SYNC_OUT_KEY, out);
   syncFlushSoon();
 }
-let syncTimer = null;
-function syncFlushSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncFlush, 800); }
+let syncTimer = null, syncBusy = false, syncRetryTimer = null, syncRetryStep = 0;
+function syncFlushSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 800); }
+// Sends pending changes. Returns true when nothing is left to send.
 async function syncFlush() {
-  if (!syncOn()) return;
+  if (!syncOn()) return true;
   const batch = jget(SYNC_OUT_KEY, []).slice(0, 400);
-  if (!batch.length) return;
+  if (!batch.length) return true;
   try {
     await syncRpc('pp_push', {p_owner: await syncOwner(syncCode()), p_rows: batch});
     const left = jget(SYNC_OUT_KEY, []).filter(o => !batch.some(b => b.kind === o.kind && b.key === o.key && b.updated_at === o.updated_at));
     jset(SYNC_OUT_KEY, left);
-    if (left.length) syncFlushSoon();
-  } catch(e) { console.warn('sync push failed', e); syncStatus('Offline. Changes will send when you are back online.'); }
+    return left.length ? syncFlush() : true;
+  } catch(e) { console.warn('sync push failed', e); return false; }
 }
+// Brings in changes from your other devices. Returns {ok, changed}.
 async function syncPull() {
-  if (!syncOn()) return false;
+  if (!syncOn()) return {ok:true, changed:false};
   try {
     const rows = await syncRpc('pp_pull', {p_owner: await syncOwner(syncCode())});
-    const meta = syncMeta(), ci = jget(CI_KEY, {}), di = getDoseInfo(), ss = getSuppStore();
+    const meta = syncMeta(), ci = jget(CI_KEY, {}), di = getDoseInfo(), ss = getSuppStore(), mst = getMissedStore();
     let changed = false;
     rows.forEach(r => {
       const mk = r.kind + '|' + r.key, rts = Date.parse(r.updated_at);
@@ -2855,12 +3006,13 @@ async function syncPull() {
       changed = true; meta[mk] = rts;
       if (r.kind === 'checkin') { if (r.deleted) delete ci[r.key]; else ci[r.key] = r.value; }
       else if (r.kind === 'cycle') { if (r.value) jset(CY_KEY, r.value); }
+      else if (r.kind === 'dose' && r.key.startsWith('missed|')) { const mk2 = r.key.slice(7); if (r.deleted) delete mst[mk2]; else mst[mk2] = r.value; }
       else if (r.kind === 'dose') { if (r.deleted) delete di[r.key]; else di[r.key] = r.value; }
       else if (r.kind === 'supp') { if (r.deleted) delete ss[r.key]; else ss[r.key] = r.value; }
     });
-    if (changed) { jset(CI_KEY, ci); jset(DOSE_KEY, di); saveSuppStore(ss); jset(SYNC_META_KEY, meta); }
-    return changed;
-  } catch(e) { console.warn('sync pull failed', e); syncStatus('Offline. Showing what is saved on this device.'); return false; }
+    if (changed) { jset(CI_KEY, ci); jset(DOSE_KEY, di); saveSuppStore(ss); saveMissedStore(mst); jset(SYNC_META_KEY, meta); }
+    return {ok:true, changed};
+  } catch(e) { console.warn('sync pull failed', e); return {ok:false, changed:false}; }
 }
 // Put everything already on this device into the outbox (first time sync is turned on)
 function syncSeedLocal() {
@@ -2873,16 +3025,33 @@ function syncSeedLocal() {
   const cy = jget(CY_KEY, null); if (cy) add('cycle', 'cycle', cy, false);
   const di = getDoseInfo(); Object.keys(di).forEach(k => add('dose', k, di[k], false));
   const ss = getSuppStore(); Object.keys(ss).forEach(k => add('supp', k, ss[k], false, ss[k]));
+  const mi = getMissedStore(); Object.keys(mi).forEach(k => add('dose', 'missed|' + k, mi[k], false, mi[k]));
   jset(SYNC_META_KEY, meta); jset(SYNC_OUT_KEY, out);
 }
 async function syncNow() {
-  if (!syncOn()) return;
+  if (!syncOn() || syncBusy) return;
+  syncBusy = true; clearTimeout(syncRetryTimer); clearTimeout(syncTimer);
   syncStatus('Syncing…');
-  await syncFlush();
-  const changed = await syncPull();
-  if (changed) syncAfterPull();
-  if (!jget(SYNC_OUT_KEY, []).length) { try { localStorage.setItem(SYNC_LAST_KEY, String(Date.now())); } catch(e) {} syncStatus(); }
+  let ok = false;
+  try {
+    const pushed = await syncFlush();
+    const pulled = await syncPull();
+    ok = pushed && pulled.ok;
+    if (pulled.changed) syncAfterPull();
+  } finally { syncBusy = false; }
+  if (ok) {
+    syncRetryStep = 0;
+    try { localStorage.setItem(SYNC_LAST_KEY, String(Date.now())); } catch(e) {}
+    syncStatus();
+    if (jget(SYNC_OUT_KEY, []).length) syncFlushSoon();   // a change arrived while syncing
+  } else {
+    // Retry on its own (5 s, 15 s, 30 s, 1 min, then every 2 min) so one dropped connection does not leave it stuck offline
+    syncStatus('Offline. Retrying automatically.');
+    const wait = [5, 15, 30, 60, 120][Math.min(syncRetryStep++, 4)] * 1000;
+    syncRetryTimer = setTimeout(syncNow, wait);
+  }
 }
+window.addEventListener('online', () => { syncRetryStep = 0; syncNow(); });
 function syncAfterPull() {
   applyCyclePhase();
   tlRefreshAll();
